@@ -9850,6 +9850,53 @@ function pmoApplyEnd(t, end, force) {
   t.ext.pmoEnd = end;
   return { msg, dirty: true };
 }
+/* ★ 2026-11-28 (owner: ดึงวันของฝ่ายผลิตมาด้วย) — bot v1.17 sends EVERY PMO department's dates: stages = { pmoDeptId: { start, due } }.
+   ⚙ บอท PMO › "วันแผนกจาก PMO" = which PMO department gives each department here its dates (several here ← one PMO department is fine).
+   Not set for a department → its "แผนก PMO" mapping above is used when that is a plain department (QC keeps working as before).
+   Rule (same as the project end): a date follows the PMO when the PMO's value CHANGES (t.ext.pmoStages = last seen); seen for the first
+   time = taken only where this app has no date yet, otherwise listed by "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force).
+   The PMO has a date but there is no stage here → the stage is added. With stages present the older `dues` (v1.8) is not used. */
+function pmoDateMap() {
+  const c = pmoCfg(), dm = (c.dateMap && typeof c.dateMap === "object") ? c.dateMap : {}, out = {};
+  (state.departments || []).forEach(d => {
+    const v = d.id in dm ? dm[d.id] : (c.deptMap || {})[d.id];
+    if (v && !String(v).includes("|")) out[d.id] = String(v);
+  });
+  return out;
+}
+function pmoApplyStages(t, stages, force, mismatch) {
+  if (!t || !t.ext || !stages || typeof stages !== "object") return { msg: "", dirty: false };
+  if (!Array.isArray(t.deptStages)) t.deptStages = [];
+  const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const lastAll = (t.ext.pmoStages && typeof t.ext.pmoStages === "object") ? t.ext.pmoStages : {};
+  const oldDues = (t.ext.pmoDues && typeof t.ext.pmoDues === "object") ? t.ext.pmoDues : {};
+  const msgs = []; let dirty = false;
+  Object.entries(pmoDateMap()).forEach(([our, pd]) => {
+    const p = stages[pd];
+    if (!p || typeof p !== "object") return;
+    const name = (getDept(our) || {}).name || "";
+    let st = t.deptStages.find(x => x.deptId === our);
+    if (!st) {
+      if (!ok(p.start) && !ok(p.due)) return;
+      st = { deptId: our, start: ok(p.start) ? p.start : null, due: ok(p.due) ? p.due : null, done: false, fields: {} };
+      t.deptStages.push(st); dirty = true;
+      msgs.push(`เพิ่มด่าน ${name} ${[st.start, st.due].filter(Boolean).map(formatDateTH).join(" – ")}`);
+      return;
+    }
+    const last = lastAll[pd] || (pd in oldDues ? { due: oldDues[pd] } : null);
+    [["start", "วันเริ่ม"], ["due", "กำหนด"]].forEach(([k, lbl]) => {
+      const v = p[k];
+      if (!ok(v) || st[k] === v) return;
+      const seen = !!last && k in last;
+      if (force || (seen && last[k] !== v) || (!seen && !st[k])) {
+        msgs.push(`${lbl} ${name} ${st[k] ? formatDateTH(st[k]) + " → " : ""}${formatDateTH(v)}`); st[k] = v; dirty = true;
+      } else if (mismatch) mismatch.push({ kind: "stage", name: `${lbl} ${name}`, so: t.so || "", hereDate: st[k] || "", pmoDate: v });
+    });
+  });
+  const sig = JSON.stringify(stages);
+  if (JSON.stringify(t.ext.pmoStages || null) !== sig) { t.ext.pmoStages = JSON.parse(sig); dirty = true; }
+  return { msg: msgs.join(" · "), dirty };
+}
 // equipment = linked to another department's line (the warehouse) OR in a work group named "…อุปกรณ์…" (a line typed in by hand there)
 function pmoIsEquip(it) { return !!it && ((it.from != null && it.from !== "") || /อุปกรณ์/.test(String(it.group || ""))); }
 function pmoAddEquip(sub, it, so) {
@@ -10231,7 +10278,8 @@ async function pullPmoState(opts = {}) {
       const cs = pmoApplyCabinets(t, row.data && row.data.allCabs);
       if (cs.dirty) save = true;
       if (cs.msg) { logActivity(t, "อัปเดต · " + cs.msg, "PMO"); changes++; t.updatedAt = Date.now(); }
-      const du = pmoApplyDues(t, row.data && row.data.dues), dueMsg = du.msg;
+      const hasStages = !!(row.data && row.data.stages && typeof row.data.stages === "object");   // bot ≥ 1.17
+      const du = hasStages ? pmoApplyStages(t, row.data.stages, !!opts.force, opts.force ? null : mismatch) : pmoApplyDues(t, row.data && row.data.dues), dueMsg = du.msg;
       if (du.dirty) save = true;
       if (dueMsg) { logActivity(t, "อัปเดต · " + dueMsg, "PMO"); changes++; save = true; t.updatedAt = Date.now(); }
       const en = pmoApplyEnd(t, row.data && row.data.end, !!opts.force);
@@ -14293,6 +14341,8 @@ function buildItSyncPanel(container) {
     <div class="muted" data-pmo-seen style="font-size:12px;margin:4px 0 6px">กำลังโหลด…</div>
     <button type="button" class="btn btn-sm" data-pmo-pull style="margin-bottom:10px">${ico("restore")} ดึงจาก PMO ตอนนี้</button>
     <div class="it-code-list" data-pmo-map></div>
+    <h4 class="settings-h" style="margin-top:16px">${ico("calendar")} วันแผนกจาก PMO</h4>
+    <div class="it-code-list" data-pmo-datemap></div>
     <h4 class="settings-h" style="margin-top:16px">บอททำล่าสุด</h4>
     <div class="it-log" data-pmo-log><div class="muted" style="font-size:12px">กำลังโหลด…</div></div>`;
   container.appendChild(botSec);
@@ -14308,7 +14358,7 @@ function buildItSyncPanel(container) {
       const ids = (state.tasks || []).filter(t => t.ext && t.ext.src === "pmo").map(t => t.id);
       const { data: waiting } = sbx ? await sbx.from("pmo_commands").select("id").in("status", ["queued", "taken"]).in("task_id", ids.length ? ids : ["-"]) : { data: [] };
       const pend = pmoOutbox().length + ((waiting || []).length);
-      const names = r.mismatch.slice(0, 6).map(m => m.kind === "end"
+      const names = r.mismatch.slice(0, 6).map(m => m.kind === "end" || m.kind === "stage"
         ? `• ${m.so ? m.so + " · " : ""}${m.name}: แอป ${m.hereDate ? formatDateTH(m.hereDate) : "-"} / PMO ${formatDateTH(m.pmoDate)}`
         : `• ${m.so ? m.so + " · " : ""}${m.name}: แอป ${m.here.done ? "ติ๊ก" : "ไม่ติ๊ก"} / PMO ${m.pmo.done ? "ติ๊ก" : "ไม่ติ๊ก"}`).join("\n");
       if (pend) { toast(`ไม่ตรงกับ PMO ${r.mismatch.length} รายการ แต่ยังมีคำสั่งรอบอททำ ${pend} รายการ — รอสักครู่แล้วลองใหม่`); return; }
@@ -14330,7 +14380,26 @@ function buildItSyncPanel(container) {
       el.appendChild(row);
     });
   };
-  paintMap([]);
+  // ★ 2026-11-28 วันแผนกจาก PMO (pc.dateMap — see pmoApplyStages): plain PMO departments only; "" = ไม่ใช้
+  const paintDateMap = (pmoDepts) => {
+    const el = botSec.querySelector("[data-pmo-datemap]"); el.innerHTML = "";
+    const dm = (pc.dateMap && typeof pc.dateMap === "object") ? pc.dateMap : {};
+    const eff = pmoDateMap();
+    const opts = pmoDepts.filter(o => !String(o.id).includes("|"));
+    Object.values(eff).forEach(v => { if (!opts.some(o => o.id === v)) opts.push({ id: v, name: v }); });
+    (state.departments || []).forEach(d => {
+      const cur = eff[d.id] || "";
+      const row = document.createElement("label");
+      row.className = "it-code-row";
+      row.innerHTML = `${deptIco(d)}<span class="it-code-name">${escapeHtml(d.name)}</span><select><option value="">— ไม่ใช้ —</option>${opts.map(o => `<option value="${escapeHtml(o.id)}"${cur === o.id ? " selected" : ""}>${escapeHtml(o.name)}</option>`).join("")}</select>`;
+      row.querySelector("select").addEventListener("change", (e) => {
+        if (!pc.dateMap || typeof pc.dateMap !== "object") pc.dateMap = {};
+        pc.dateMap[d.id] = e.target.value; saveState();
+      });
+      el.appendChild(row);
+    });
+  };
+  paintMap([]); paintDateMap([]);
   if (sbp) {
     sbp.from("pmo_bot_state").select("*").eq("id", "bot").maybeSingle().then(({ data }) => {
       const seenEl = botSec.querySelector("[data-pmo-seen]");
@@ -14342,7 +14411,7 @@ function buildItSyncPanel(container) {
       // ★ 2026-11-04 work groups of the departments the bot only counts (bot v1.12 "seen": "d_2|BUSBAR") — e.g. Busbar → Production › BUSBAR
       const grp = Object.keys((data.info && data.info.seen) || {}).filter(k => k.includes("|")).sort()
         .map(k => { const i = k.indexOf("|"), dn = (pdeps.find(x => String(x.id) === k.slice(0, i)) || {}).name || k.slice(0, i); return { id: k, name: `${dn} › ${k.slice(i + 1)}` }; });
-      paintMap(pdeps.concat(grp));
+      paintMap(pdeps.concat(grp)); paintDateMap(pdeps);
     }, () => {});
     sbp.from("pmo_commands").select("id,created_at,created_by_name,label,status,result,done_at").order("id", { ascending: false }).limit(20).then(({ data, error }) => {
       const el = botSec.querySelector("[data-pmo-log]");
