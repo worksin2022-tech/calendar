@@ -9855,7 +9855,7 @@ function pmoApplyEnd(t, end, force) {
    (d_2 Production): the PMO keeps production dates on Production only (checked 2026-11-28: stages exist for Production + QC only),
    so Busbar / Wiring / Power / Nameplate all take Production's dates. (owner: no separate "วันแผนกจาก PMO" list — one mapping.)
    Rule (same as the project end): a date follows the PMO when the PMO's value CHANGES (t.ext.pmoStages = last seen); seen for the first
-   time = taken only where this app has no date yet, otherwise listed by "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force).
+   time = taken only where this app has no date yet (an empty date is filled whenever the PMO has one), otherwise listed by "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force).
    The PMO has a date but there is no stage here → the stage is added. With stages present the older `dues` (v1.8) is not used. */
 function pmoDateMap() {
   const map = pmoCfg().deptMap || {}, out = {};
@@ -9886,7 +9886,7 @@ function pmoApplyStages(t, stages, force, mismatch) {
       const v = p[k];
       if (!ok(v) || st[k] === v) return;
       const seen = !!last && k in last;
-      if (force || (seen && last[k] !== v) || (!seen && !st[k])) {
+      if (force || !st[k] || (seen && last[k] !== v)) {   // ★ an EMPTY date here is always filled (never overwrites anything)
         msgs.push(`${lbl} ${name} ${st[k] ? formatDateTH(st[k]) + " → " : ""}${formatDateTH(v)}`); st[k] = v; dirty = true;
       } else if (mismatch) mismatch.push({ kind: "stage", name: `${lbl} ${name}`, so: t.so || "", hereDate: st[k] || "", pmoDate: v });
     });
