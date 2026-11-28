@@ -6850,9 +6850,19 @@ function serialJobsSnapshot(board) {
     const at = Math.max(0, ...items.map(i => +i.doneAt || 0));
     return at ? isoDate(new Date(at)) : "";
   };
+  // ★ วันที่ให้หน้า Serial เรียงงาน = วันแผนก Nameplate/Poly (เจ้าของเลือก 2026-11-28) → ไม่มี: วันแผนก QC → ไม่มี: วันจบงาน
+  const np = deps.find(d => /nam[e]?plate/i.test(String(d.name || "")));
+  const deptDue = (t, d) => {   // วันตู้ที่เร็วสุด / วันแผนกของงาน
+    if (!d) return "";
+    const ds = (t.subtasks || []).map(c => c.deptDates && c.deptDates[d.id]).filter(Boolean);
+    const stg = (t.deptStages || []).find(st => st.deptId === d.id);
+    if (stg && stg.due) ds.push(stg.due);
+    return ds.sort()[0] || "";
+  };
+  const npDue = t => deptDue(t, np) || deptDue(t, qc);   // ★ Nameplate ไม่มีวัน → ใช้วันของ QC แทน (เจ้าของ: กันงานหลุด)
   return (board.tasks || []).map(t => ({
     id: String(t.id), so: String(t.so || "").trim(), title: String(t.title || "").trim(),
-    due: t.date || "", start: t.startDate || "", done: isStatusDone(getStatusIn(board, t.statusId)) ? 1 : 0, hold: isStatusHold(getStatusIn(board, t.statusId)) ? 1 : 0,   // ★ ให้หน้า Serial เรียงงานที่ควรขอเลขก่อน
+    due: npDue(t) || t.date || "", start: t.startDate || "", done: isStatusDone(getStatusIn(board, t.statusId)) ? 1 : 0, hold: isStatusHold(getStatusIn(board, t.statusId)) ? 1 : 0,   // ★ ให้หน้า Serial เรียงงานที่ควรขอเลขก่อน
     cabs: (t.subtasks || []).map(c => ({ id: String(c.id), name: String(c.text || "").trim(), qc: qcDone(c) }))
   }));
 }
