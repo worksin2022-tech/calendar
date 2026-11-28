@@ -6821,6 +6821,40 @@ let _cloudReady = false, _cloudRetryTimer = null, _offlineEditWarned = false;
 const _boardBaseAt = {};   // board id → cloud updated_at (ms) of the version this device's copy is based on
 const _boardBaseIso = {};  // same, as the exact string the server returned — used for the compare-and-swap update
 function setBoardBase(id, iso) { _boardBaseIso[id] = iso; _boardBaseAt[id] = tsMs(iso); }
+
+/* ★ 2026-11-27: แอพ Serial Number (Quality Control Forms) — ส่งรายการงานของปฏิทิน "โรงงาน" (SO / ชื่องาน / ตู้) ไปที่ Google Sheet
+   ของแอพนั้น ให้ QC เลือกงานแล้วกำหนดเลขซีเรียลได้ทันที. อ่าน root อย่างเดียว ไม่แตะข้อมูล/การตั้งค่าของปฏิทิน ไม่ใช้ Supabase (egress)
+   - ส่งเมื่อเห็นเวอร์ชันใหม่ของปฏิทินโรงงาน (_boardBaseIso.factory) และรายการย่อ (SO/ชื่อ/ตู้) เปลี่ยนจากที่เครื่องนี้ส่งล่าสุดเท่านั้น
+     → ติ๊กเช็คลิสต์/เปลี่ยนวันไม่ทำให้ส่ง
+   - แนบ baseAt ไปด้วย: Apps Script ไม่รับของเครื่องที่ข้อมูลเก่ากว่า (กันเครื่องที่เปิดค้างทับรายการใหม่)
+   - URL/KEY ว่าง = ปิด (ดู Quality Control Forms\projects\Serial-Number\SETUP.md) */
+const SERIAL_SYNC_URL = "https://script.google.com/macros/s/AKfycbyVqWfOrNDF5oJLa4kJ7ryt5OX8O1XZdXIufEoCPUMXWOOR9OLnmhybRD3Cv6qFcepYyg/exec";   // Web App ของแอพ Serial Number (ลงท้าย /exec)
+const SERIAL_SYNC_KEY = "sEFPqerCQPvbC13CCHXY6hsH";   // = Script Property SYNC_KEY ของ Apps Script นั้น (เขียนได้แค่แท็บ "งาน")
+const SERIAL_SENT_KEY = "qc_serial_jobs_sent";
+let _serialSyncBusy = false, _serialSeenAt = "";
+function serialJobsSnapshot(board) {
+  return (board.tasks || []).map(t => ({
+    id: String(t.id), so: String(t.so || "").trim(), title: String(t.title || "").trim(),
+    cabs: (t.subtasks || []).map(c => ({ id: String(c.id), name: String(c.text || "").trim() }))
+  }));
+}
+async function syncSerialJobs() {
+  if (!SERIAL_SYNC_URL || !SERIAL_SYNC_KEY || _serialSyncBusy || !_cloudReady || !navigator.onLine) return;
+  const board = root && root.boards && root.boards.factory, at = _boardBaseIso.factory;
+  if (!board || !at || at === _serialSeenAt) return;
+  _serialSyncBusy = true;
+  try {
+    const jobs = serialJobsSnapshot(board), h = strHash(JSON.stringify(jobs));
+    if (localStorage.getItem(SERIAL_SENT_KEY) === h) { _serialSeenAt = at; return; }
+    const r = await fetch(SERIAL_SYNC_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "syncJobs", key: SERIAL_SYNC_KEY, baseAt: at, jobs }), redirect: "follow" });
+    const j = await r.json();
+    if (j && j.ok) { localStorage.setItem(SERIAL_SENT_KEY, h); _serialSeenAt = at; }
+    else console.warn("serial jobs sync", j && j.error);
+  } catch (e) { console.warn("serial jobs sync", e); }
+  finally { _serialSyncBusy = false; }
+}
+setInterval(syncSerialJobs, 30000);
 // ★ 2026-10-17 (Supabase egress 83%): remember which cloud version each calendar in this device's cache IS
 //   ({ id: { at: updated_at, h: hash of its JSON } }). On the next open/refresh a calendar whose cloud updated_at and
 //   cached content still match is reused from the device instead of downloaded again (opening the app / pull-to-refresh
