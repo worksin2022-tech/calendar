@@ -6875,6 +6875,13 @@ function buildSerialIndex(rows) {
   });
   _serialByTask = byTask; _serialByJob = byJob;
 }
+function serialHit(t, q) {   // เลขซีเรียลที่ตรงกับคำค้น (โชว์ในรายการค้นหา ให้รู้ว่าเจอเพราะเลขไหน)
+  q = String(q || "").trim().toUpperCase();
+  if (!/^(AVT\s*)?[MDC]\d/.test(q)) return "";
+  q = q.replace(/^AVT\s*/, "").split("/")[0];
+  const m = serialSearchText(t).trim().split(/\s+/).find(w => /^[MDC]\d{3,}$/.test(w) && (w.includes(q) || ("AVT " + w).includes(q)));
+  return m || "";
+}
 function serialSearchText(t) {
   if (!_serialByTask.size && !_serialByJob.size) return "";
   const a = (_serialByTask.get(String(t.id)) || []).concat(_serialByJob.get(String(t.so || "").toUpperCase().replace(/\s+/g, "")) || []);
@@ -18725,7 +18732,7 @@ document.getElementById("btnImportReq").addEventListener("click", () => { if (!c
     if (!q) return [];
     return state.tasks.filter(t => {
       // ★ 2026-10-17 (owner): also SO / AVT / MO / cabinet names — same text the calendar filter searches
-      const hay = ((t.so || "") + " " + taskAvt(t) + " " + t.title + " " + (t.description || "") + " " + (t.labels || []).join(" ") + " " + (t.subtasks || []).map(x => (x.mo || "") + " " + (x.text || "")).join(" ")).toLowerCase();
+      const hay = ((t.so || "") + " " + taskAvt(t) + " " + t.title + " " + (t.description || "") + " " + (t.labels || []).join(" ") + " " + (t.subtasks || []).map(x => (x.mo || "") + " " + (x.text || "")).join(" ") + serialSearchText(t)).toLowerCase();
       return hay.includes(q);
     }).sort((a, b) => {
       // exact title-prefix matches first, then by title
@@ -18767,7 +18774,7 @@ document.getElementById("btnImportReq").addEventListener("click", () => { if (!c
         return `<div class="sd-item" data-i="${i}" data-id="${t.id}">
           <span class="sd-dot" style="background:${st.color}"></span>
           <span class="sd-main"><span class="sd-title">${pr.id !== "none" ? priFlag(pr) + " " : ""}${highlight(t.title, q)}</span>
-            <span class="sd-sub">${(t.so || "").trim() ? `<span class="chip-so">${highlight(t.so.trim(), q)}</span>` : ""}${taskAvt(t) ? `<span>AVT ${highlight(taskAvt(t), q)}</span>` : ""}<span>${t.date ? formatDateShort(t.date) : ""}</span></span></span>
+            <span class="sd-sub">${(t.so || "").trim() ? `<span class="chip-so">${highlight(t.so.trim(), q)}</span>` : ""}${taskAvt(t) ? `<span>AVT ${highlight(taskAvt(t), q)}</span>` : ""}${serialHit(t, q) ? `<span>${highlight(serialHit(t, q), q)}</span>` : ""}<span>${t.date ? formatDateShort(t.date) : ""}</span></span></span>
         </div>`;
       }).join("");
       dropdown.insertAdjacentHTML("beforeend", arcLink);
