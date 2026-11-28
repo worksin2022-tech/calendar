@@ -2980,6 +2980,14 @@ body.chip-dragging .task-chip.span-pull { pointer-events: none; }
 .subtask-row input[type=text]:focus { outline:none; background:var(--b-ffffff, #fff); border-bottom:1px solid var(--accent); }
 .subtask-row input.sub-mo { flex: 0 0 104px; min-width: 0; color:var(--text-dim); font-size: 12px; padding-left: 6px; padding-right: 4px; }   /* ★ 2026-10-17: fits "WH/MO/05100" */
 .subtask-row input.sub-name { flex: 1 1 0; min-width: 120px; }
+.subtask-row .sub-serial { display: none; flex: 0 0 104px; box-sizing: border-box; align-self: center; font-size: 12px; font-weight: 700; padding-left: 6px; color: var(--text); white-space: nowrap; overflow: hidden; }   /* ★ 2026-11-28 เลขซีเรียลในช่อง MO */
+.show-serial .subtask-row input.sub-mo { display: none; }
+.show-serial .subtask-row .sub-serial { display: block; }
+.m-sheet .show-serial .subtask-row .sub-serial { flex: 0 0 120px; }
+.sub-idsw { display: inline-flex; gap: 2px; padding: 2px; margin-left: 8px; vertical-align: middle; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); }
+.sub-idsw[hidden] { display: none; }
+.sub-idsw button { border: 0; background: transparent; border-radius: 999px; padding: 1px 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--text-dim); cursor: pointer; }
+.sub-idsw button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(16,24,40,.15); }
 .subtask-row input.sub-size { flex: 0 0 132px; min-width: 0; color:var(--text-dim); font-size: 12px; padding-left: 6px; padding-right: 4px; }   /* ★ 2026-10-31 ขนาดตู้ */
 .tm-proj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 640px) { .tm-proj-grid { grid-template-columns: 1fr; } }
@@ -6867,19 +6875,24 @@ setInterval(syncSerialJobs, 30000);
 const SERIAL_MAP_KEY = "qc_serial_map";
 let _serialByTask = new Map(), _serialByJob = new Map(), _serialMapAt = 0, _serialMapBusy = false;
 function buildSerialIndex(rows) {
-  const byTask = new Map(), byJob = new Map(), add = (m, k, v) => { if (!k) return; const a = m.get(k) || []; a.push(v); m.set(k, a); };
+  const byTask = new Map(), byJob = new Map(), byCab = new Map(), add = (m, k, v) => { if (!k) return; const a = m.get(k) || []; a.push(v); m.set(k, a); };
   (rows || []).forEach(r => {   // [serial, year, task_id, cabinet_id, job, cabinet]
     const txt = `${r[0]} AVT ${r[0]}/${r[1]}`;
-    if (r[2]) add(byTask, String(r[2]), txt);   // เฉพาะเลขที่กำหนดจากแอพ Serial Number โดยเลือกงานในปฏิทิน (มี task id) — เลขเก่าที่นำเข้าไม่นับ
+    if (r[2]) add(byTask, String(r[2]), txt);
+    if (r[2] && r[3]) byCab.set(String(r[3]), `${r[0]}/${r[1]}`);   // เฉพาะเลขที่กำหนดจากแอพ Serial Number โดยเลือกงานในปฏิทิน (มี task id) — เลขเก่าที่นำเข้าไม่นับ
   });
-  _serialByTask = byTask; _serialByJob = byJob;
+  _serialByTask = byTask; _serialByJob = byJob; _serialByCab = byCab;
 }
+let _serialByCab = new Map();
+function serialOfCab(sub) { return (sub && _serialByCab.get(String(sub.id))) || ""; }
 function serialHit(t, q) {   // เลขซีเรียลที่ตรงกับคำค้น (โชว์ในรายการค้นหา ให้รู้ว่าเจอเพราะเลขไหน)
   q = String(q || "").trim().toUpperCase();
   if (!/^(AVT\s*)?[MDC]\d/.test(q)) return "";
   q = q.replace(/^AVT\s*/, "").split("/")[0];
   const m = serialSearchText(t).trim().split(/\s+/).find(w => /^[MDC]\d{3,}$/.test(w) && (w.includes(q) || ("AVT " + w).includes(q)));
-  return m || "";
+  if (!m) return "";
+  const sub = (t.subtasks || []).find(x => serialOfCab(x).split("/")[0] === m);
+  return sub ? `${serialOfCab(sub)} · ${subLabel(sub)}` : m;
 }
 function serialSearchText(t) {
   if (!_serialByTask.size && !_serialByJob.size) return "";
@@ -10780,7 +10793,7 @@ function openTaskModal(taskId, defaults={}) {
           <div class="stage-flow" data-stages></div>
         </div>
         <div class="field">
-          <label>ตู้ <span class="tm-count" data-sub-count></span> <span class="muted" style="font-weight:400" data-cl-hint></span>${canEdit() ? `<button type="button" class="bom-bulk-btn" data-bom-bulk title="อ่านใบสั่งผลิต (PDF รวมหลายใบได้) แล้วใส่รายการอุปกรณ์ให้ทุกตู้ตามเลข MO">${ico("upload")} นำเข้าใบสั่งผลิต${bomIntroBadgeOn() ? `<span class="fat-new">ใหม่</span>` : ""}</button>` : ""}</label>
+          <label>ตู้ <span class="tm-count" data-sub-count></span> <span class="muted" style="font-weight:400" data-cl-hint></span><span class="sub-idsw" data-idsw hidden><button type="button" data-v="mo">MO</button><button type="button" data-v="serial">Serial</button></span>${canEdit() ? `<button type="button" class="bom-bulk-btn" data-bom-bulk title="อ่านใบสั่งผลิต (PDF รวมหลายใบได้) แล้วใส่รายการอุปกรณ์ให้ทุกตู้ตามเลข MO">${ico("upload")} นำเข้าใบสั่งผลิต${bomIntroBadgeOn() ? `<span class="fat-new">ใหม่</span>` : ""}</button>` : ""}</label>
           <div class="subtask-list" data-subtasks></div>
           <button class="add-sub-btn" data-act="add-sub">+ เพิ่มตู้</button>
         </div>
@@ -11088,6 +11101,28 @@ function openTaskModal(taskId, defaults={}) {
   function renderSubs() {
     if (modal._flowReady) renderFlow();   // a cabinet checklist tick can finish a department (not during setup: renderFlow's helpers come later)
     subWrap.innerHTML = "";
+    // ★ 2026-11-28 สวิตช์ MO / Serial (เลขซีเรียลจากแอพ Serial Number) — จำต่อเครื่อง ไม่แตะการตั้งค่าปฏิทิน
+    const idSw = modal.querySelector("[data-idsw]");
+    if (idSw) {
+      const hasSer = (task.subtasks || []).some(serialOfCab);
+      const applyIdSw = () => {
+        const v = hasSer && localStorage.getItem("qc_cab_id_view") !== "mo" ? "serial" : "mo";   // ค่าเริ่มต้น = Serial (เจ้าของสั่ง)
+        idSw.hidden = !hasSer;
+        idSw.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+        subWrap.classList.toggle("show-serial", v === "serial");
+      };
+      if (!idSw._wired) {
+        idSw._wired = true;
+        idSw.addEventListener("click", e => {
+          const b = e.target.closest("button[data-v]"); if (!b) return;
+          e.preventDefault(); e.stopPropagation();
+          try { localStorage.setItem("qc_cab_id_view", b.dataset.v); } catch (_) {}
+          idSw._apply && idSw._apply();
+        });
+      }
+      idSw._apply = applyIdSw;
+      applyIdSw();
+    }
     const subCount = modal.querySelector("[data-sub-count]");
     if (subCount) subCount.textContent = (task.subtasks || []).length ? `(${task.subtasks.length})` : "";
     (task.subtasks||[]).forEach((s, i) => {
@@ -11101,6 +11136,7 @@ function openTaskModal(taskId, defaults={}) {
           ${!modalDept && (task.deptStages || []).some(st => getDept(st.deptId)) ? `<button type="button" class="subtask-dd-btn${ddOpen.has(s.id) ? " on" : ""}${s.deptDates && Object.keys(s.deptDates).length ? " own" : ""}" title="วันของแต่ละแผนกในตู้นี้">${ddOpen.has(s.id) ? "▾" : "▸"}</button>` : ""}
           <button type="button" class="subtask-dot" aria-label="เปลี่ยนสถานะ"></button>
           <input type="text" class="sub-mo" value="${escapeHtml(s.mo || "")}" placeholder="MO" />
+          <span class="sub-serial" title="เลขซีเรียล (แอพ Serial Number)">${escapeHtml(serialOfCab(s))}</span>
           <input type="text" class="sub-name" value="${escapeHtml(s.text)}" placeholder="ชื่อตู้" />
           <input type="text" class="sub-size" value="${escapeHtml(s.size || "")}" placeholder="ขนาดตู้" />
           <div class="subtask-progress" title="ความคืบหน้า checklist"><div class="subtask-progress-track"><div class="subtask-progress-bar"></div></div><span class="subtask-progress-pct"></span></div>
