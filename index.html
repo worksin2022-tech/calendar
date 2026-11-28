@@ -6870,21 +6870,9 @@ function buildSerialIndex(rows) {
   const byTask = new Map(), byJob = new Map(), add = (m, k, v) => { if (!k) return; const a = m.get(k) || []; a.push(v); m.set(k, a); };
   (rows || []).forEach(r => {   // [serial, year, task_id, cabinet_id, job, cabinet]
     const txt = `${r[0]} AVT ${r[0]}/${r[1]}`;
-    if (r[2]) add(byTask, String(r[2]), txt);
-    else add(byJob, String(r[4] || "").toUpperCase().replace(/\s+/g, ""), txt);
+    if (r[2]) add(byTask, String(r[2]), txt);   // เฉพาะเลขที่กำหนดจากแอพ Serial Number โดยเลือกงานในปฏิทิน (มี task id) — เลขเก่าที่นำเข้าไม่นับ
   });
-  _serialByTask = byTask; _serialByJob = byJob; _serialRows = rows || [];
-}
-let _serialRows = [];
-// ★ เลขที่อยู่ในทะเบียนแต่งานไม่อยู่บนปฏิทิน (งานเก่า/อยู่ในคลัง) → ยังโชว์ในรายการค้นหา: เลข → SO · ตู้ (กดแล้วไปหา SO นั้น)
-function serialRegisterHits(q, shownTasks) {
-  q = String(q || "").trim().toUpperCase();
-  if (!/^(AVT\s*)?[MDC]\d/.test(q)) return [];
-  q = q.replace(/^AVT\s*/, "").split("/")[0];
-  const shown = new Set((shownTasks || []).map(t => String(t.so || "").toUpperCase().replace(/\s+/g, "")).filter(Boolean));
-  const shownIds = new Set((shownTasks || []).map(t => String(t.id)));
-  return _serialRows.filter(r => String(r[0]).includes(q) && !shownIds.has(String(r[2] || "")) &&
-    !shown.has(String(r[4] || "").toUpperCase().replace(/\s+/g, ""))).slice(0, 6);
+  _serialByTask = byTask; _serialByJob = byJob;
 }
 function serialHit(t, q) {   // เลขซีเรียลที่ตรงกับคำค้น (โชว์ในรายการค้นหา ให้รู้ว่าเจอเพราะเลขไหน)
   q = String(q || "").trim().toUpperCase();
@@ -6898,7 +6886,7 @@ function serialSearchText(t) {
   const a = (_serialByTask.get(String(t.id)) || []).concat(_serialByJob.get(String(t.so || "").toUpperCase().replace(/\s+/g, "")) || []);
   return a.length ? " " + a.join(" ") : "";
 }
-try { const c = JSON.parse(localStorage.getItem(SERIAL_MAP_KEY) || "null"); if (c && c.rows) { buildSerialIndex(c.rows); _serialMapAt = c.at || 0; } } catch (_) {}
+try { const c = JSON.parse(localStorage.getItem(SERIAL_MAP_KEY) || "null"); if (c && c.rows) buildSerialIndex(c.rows); } catch (_) {}   // ใช้ของเดิมค้นได้ทันที แล้วดึงใหม่ทุกครั้งที่เปิดแอป
 async function loadSerialMap() {
   if (!SERIAL_SYNC_URL || !SERIAL_SYNC_KEY || _serialMapBusy || !navigator.onLine || document.visibilityState !== "visible") return;
   if (Date.now() - _serialMapAt < 10 * 60 * 1000) return;
@@ -18776,14 +18764,8 @@ document.getElementById("btnImportReq").addEventListener("click", () => { if (!c
     if (!q.trim()) { closeDropdown(); dropdown.innerHTML = ""; return; }
     results = matchTasks(q);
     const arcLink = `<div class="sd-item sd-arc" data-arc>${ico("archive")} ค้นหา “${escapeHtml(q.trim())}” ในคลังงาน</div>`;
-    const serHits = serialRegisterHits(q, results);
-    const serHtml = serHits.length ? `<div class="sd-arc-h">เลขซีเรียลในทะเบียน</div>` + serHits.map(r => `<div class="sd-item sd-arcitem" data-serso="${escapeHtml(String(r[4] || "").trim())}">
-          <span class="sd-dot" style="background:var(--text-faint)"></span>
-          <span class="sd-main"><span class="sd-title">${highlight(String(r[0]), q.trim().replace(/^avt\s*/i, "").split("/")[0])} · ${escapeHtml(r[5] || "")}</span>
-            <span class="sd-sub">${r[4] ? `<span class="chip-so">${escapeHtml(String(r[4]).trim())}</span>` : ""}<span>ไม่อยู่ในปฏิทินนี้</span></span></span>
-        </div>`).join("") : "";
     if (results.length === 0) {
-      dropdown.innerHTML = (serHtml || `<div class="sd-empty">ไม่พบงานที่ตรงกับ “${escapeHtml(q.trim())}”</div>`) + arcLink;
+      dropdown.innerHTML = `<div class="sd-empty">ไม่พบงานที่ตรงกับ “${escapeHtml(q.trim())}”</div>` + arcLink;
     } else {
       dropdown.innerHTML = results.map((t, i) => {
         const st = getStatus(t.statusId);
@@ -18794,19 +18776,13 @@ document.getElementById("btnImportReq").addEventListener("click", () => { if (!c
             <span class="sd-sub">${(t.so || "").trim() ? `<span class="chip-so">${highlight(t.so.trim(), q)}</span>` : ""}${taskAvt(t) ? `<span>AVT ${highlight(taskAvt(t), q)}</span>` : ""}${serialHit(t, q) ? `<span>${highlight(serialHit(t, q), q)}</span>` : ""}<span>${t.date ? formatDateShort(t.date) : ""}</span></span></span>
         </div>`;
       }).join("");
-      dropdown.insertAdjacentHTML("beforeend", serHtml + arcLink);
-      dropdown.querySelectorAll(".sd-item:not(.sd-arc):not([data-serso])").forEach(el => {
+      dropdown.insertAdjacentHTML("beforeend", arcLink);
+      dropdown.querySelectorAll(".sd-item:not(.sd-arc)").forEach(el => {
         el.addEventListener("mousedown", (e) => { e.preventDefault(); openResult(el.dataset.id); });
         el.addEventListener("mouseenter", () => setActive(+el.dataset.i));
       });
     }
     dropdown.querySelector("[data-arc]")?.addEventListener("mousedown", (e) => { e.preventDefault(); closeDropdown(); openArchiveBrowser(q.trim()); });
-    dropdown.querySelectorAll("[data-serso]").forEach(el => el.addEventListener("mousedown", (e) => {
-      e.preventDefault(); closeDropdown();
-      const so = el.dataset.serso, key = so.toUpperCase().replace(/\s+/g, "");
-      const t = key && state.tasks.find(x => String(x.so || "").toUpperCase().replace(/\s+/g, "") === key);
-      if (t) openResult(t.id); else openArchiveBrowser(so || q.trim());
-    }));
     dropdown.classList.add("open");
     // ★ 2026-10-17 (owner): archived matches show right here, marked "คลัง" (fetched after a short pause in typing)
     const my = ++_arcSearchSeq;
