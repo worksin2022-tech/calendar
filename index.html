@@ -9851,17 +9851,15 @@ function pmoApplyEnd(t, end, force) {
   return { msg, dirty: true };
 }
 /* ★ 2026-11-28 (owner: ดึงวันของฝ่ายผลิตมาด้วย) — bot v1.17 sends EVERY PMO department's dates: stages = { pmoDeptId: { start, due } }.
-   ⚙ บอท PMO › "วันแผนกจาก PMO" = which PMO department gives each department here its dates (several here ← one PMO department is fine).
-   Not set for a department → its "แผนก PMO" mapping above is used when that is a plain department (QC keeps working as before).
+   The dates come from the department in the ⚙ บอท PMO mapping — for a work group ("d_2|BUSBAR" = Production › BUSBAR) its department
+   (d_2 Production): the PMO keeps production dates on Production only (checked 2026-11-28: stages exist for Production + QC only),
+   so Busbar / Wiring / Power / Nameplate all take Production's dates. (owner: no separate "วันแผนกจาก PMO" list — one mapping.)
    Rule (same as the project end): a date follows the PMO when the PMO's value CHANGES (t.ext.pmoStages = last seen); seen for the first
    time = taken only where this app has no date yet, otherwise listed by "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force).
    The PMO has a date but there is no stage here → the stage is added. With stages present the older `dues` (v1.8) is not used. */
 function pmoDateMap() {
-  const c = pmoCfg(), dm = (c.dateMap && typeof c.dateMap === "object") ? c.dateMap : {}, out = {};
-  (state.departments || []).forEach(d => {
-    const v = d.id in dm ? dm[d.id] : (c.deptMap || {})[d.id];
-    if (v && !String(v).includes("|")) out[d.id] = String(v);
-  });
+  const map = pmoCfg().deptMap || {}, out = {};
+  (state.departments || []).forEach(d => { const v = String(map[d.id] || "").split("|")[0]; if (v) out[d.id] = v; });
   return out;
 }
 function pmoApplyStages(t, stages, force, mismatch) {
@@ -14341,8 +14339,6 @@ function buildItSyncPanel(container) {
     <div class="muted" data-pmo-seen style="font-size:12px;margin:4px 0 6px">กำลังโหลด…</div>
     <button type="button" class="btn btn-sm" data-pmo-pull style="margin-bottom:10px">${ico("restore")} ดึงจาก PMO ตอนนี้</button>
     <div class="it-code-list" data-pmo-map></div>
-    <h4 class="settings-h" style="margin-top:16px">${ico("calendar")} วันแผนกจาก PMO</h4>
-    <div class="it-code-list" data-pmo-datemap></div>
     <h4 class="settings-h" style="margin-top:16px">บอททำล่าสุด</h4>
     <div class="it-log" data-pmo-log><div class="muted" style="font-size:12px">กำลังโหลด…</div></div>`;
   container.appendChild(botSec);
@@ -14380,26 +14376,7 @@ function buildItSyncPanel(container) {
       el.appendChild(row);
     });
   };
-  // ★ 2026-11-28 วันแผนกจาก PMO (pc.dateMap — see pmoApplyStages): plain PMO departments only; "" = ไม่ใช้
-  const paintDateMap = (pmoDepts) => {
-    const el = botSec.querySelector("[data-pmo-datemap]"); el.innerHTML = "";
-    const dm = (pc.dateMap && typeof pc.dateMap === "object") ? pc.dateMap : {};
-    const eff = pmoDateMap();
-    const opts = pmoDepts.filter(o => !String(o.id).includes("|"));
-    Object.values(eff).forEach(v => { if (!opts.some(o => o.id === v)) opts.push({ id: v, name: v }); });
-    (state.departments || []).forEach(d => {
-      const cur = eff[d.id] || "";
-      const row = document.createElement("label");
-      row.className = "it-code-row";
-      row.innerHTML = `${deptIco(d)}<span class="it-code-name">${escapeHtml(d.name)}</span><select><option value="">— ไม่ใช้ —</option>${opts.map(o => `<option value="${escapeHtml(o.id)}"${cur === o.id ? " selected" : ""}>${escapeHtml(o.name)}</option>`).join("")}</select>`;
-      row.querySelector("select").addEventListener("change", (e) => {
-        if (!pc.dateMap || typeof pc.dateMap !== "object") pc.dateMap = {};
-        pc.dateMap[d.id] = e.target.value; saveState();
-      });
-      el.appendChild(row);
-    });
-  };
-  paintMap([]); paintDateMap([]);
+  paintMap([]);
   if (sbp) {
     sbp.from("pmo_bot_state").select("*").eq("id", "bot").maybeSingle().then(({ data }) => {
       const seenEl = botSec.querySelector("[data-pmo-seen]");
@@ -14411,7 +14388,7 @@ function buildItSyncPanel(container) {
       // ★ 2026-11-04 work groups of the departments the bot only counts (bot v1.12 "seen": "d_2|BUSBAR") — e.g. Busbar → Production › BUSBAR
       const grp = Object.keys((data.info && data.info.seen) || {}).filter(k => k.includes("|")).sort()
         .map(k => { const i = k.indexOf("|"), dn = (pdeps.find(x => String(x.id) === k.slice(0, i)) || {}).name || k.slice(0, i); return { id: k, name: `${dn} › ${k.slice(i + 1)}` }; });
-      paintMap(pdeps.concat(grp)); paintDateMap(pdeps);
+      paintMap(pdeps.concat(grp));
     }, () => {});
     sbp.from("pmo_commands").select("id,created_at,created_by_name,label,status,result,done_at").order("id", { ascending: false }).limit(20).then(({ data, error }) => {
       const el = botSec.querySelector("[data-pmo-log]");
