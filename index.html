@@ -9857,10 +9857,17 @@ function pmoApplyEnd(t, end, force) {
    Rule (same as the project end): a date follows the PMO when the PMO's value CHANGES (t.ext.pmoStages = last seen); seen for the first
    time = taken only where this app has no date yet (an empty date is filled whenever the PMO has one), otherwise listed by "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force).
    The PMO has a date but there is no stage here → the stage is added. With stages present the older `dues` (v1.8) is not used. */
-function pmoDateMap() {
+function pmoDateMap() {   // { our dept: PMO dept id } (a work group "d_2|BUSBAR" → its department d_2)
   const map = pmoCfg().deptMap || {}, out = {};
   (state.departments || []).forEach(d => { const v = String(map[d.id] || "").split("|")[0]; if (v) out[d.id] = v; });
   return out;
+}
+// ★ 2026-11-28 (owner: SO26110229 ไม่มีขั้นตอน Power ใน PMO แต่แอปไปดึงมา) — a department mapped to a WORK GROUP takes the dates only when
+//   the project has that group in the PMO (any cabinet's ext.pmoDeptProg has the key, e.g. "d_2|POWER"). No progress known yet = wait.
+function pmoTaskGroups(t) {
+  const g = new Set();
+  (t.subtasks || []).forEach(s => Object.keys((s.ext && s.ext.pmoDeptProg) || {}).forEach(k => g.add(k)));
+  return g;
 }
 function pmoApplyStages(t, stages, force, mismatch) {
   if (!t || !t.ext || !stages || typeof stages !== "object") return { msg: "", dirty: false };
@@ -9869,14 +9876,27 @@ function pmoApplyStages(t, stages, force, mismatch) {
   const lastAll = (t.ext.pmoStages && typeof t.ext.pmoStages === "object") ? t.ext.pmoStages : {};
   const oldDues = (t.ext.pmoDues && typeof t.ext.pmoDues === "object") ? t.ext.pmoDues : {};
   const msgs = []; let dirty = false;
+  const keyOf = pmoCfg().deptMap || {}, groups = pmoTaskGroups(t);
   Object.entries(pmoDateMap()).forEach(([our, pd]) => {
     const p = stages[pd];
     if (!p || typeof p !== "object") return;
     const name = (getDept(our) || {}).name || "";
     let st = t.deptStages.find(x => x.deptId === our);
+    const key = String(keyOf[our] || "");
+    if (key.includes("|") && !groups.has(key)) {
+      // not this project's work in the PMO (or not known yet) → no dates. Dates WE put here earlier (still exactly the PMO's) are taken back:
+      // the stage we added is removed, a stage that was already here gets its dates emptied again. Anything a person set stays.
+      if (groups.size && st && (st.start || st.due) && (st.start || null) === (ok(p.start) ? p.start : null) && (st.due || null) === (ok(p.due) ? p.due : null)) {
+        const added = st.pmoAdded || (t.comments || []).some(c => c.type === "system" && c.author === "PMO" && String(c.text || "").includes(`เพิ่มด่าน ${name} `));
+        if (added && !st.done && !(st.fields && Object.keys(st.fields).length)) { t.deptStages = t.deptStages.filter(x => x !== st); msgs.push(`เอาด่าน ${name} ออก (ไม่มีใน PMO)`); }
+        else { st.start = null; st.due = null; msgs.push(`ล้างวัน ${name} (ไม่มีใน PMO)`); }
+        dirty = true;
+      }
+      return;
+    }
     if (!st) {
       if (!ok(p.start) && !ok(p.due)) return;
-      st = { deptId: our, start: ok(p.start) ? p.start : null, due: ok(p.due) ? p.due : null, done: false, fields: {} };
+      st = { deptId: our, start: ok(p.start) ? p.start : null, due: ok(p.due) ? p.due : null, done: false, fields: {}, pmoAdded: true };
       t.deptStages.push(st); dirty = true;
       msgs.push(`เพิ่มด่าน ${name} ${[st.start, st.due].filter(Boolean).map(formatDateTH).join(" – ")}`);
       return;
