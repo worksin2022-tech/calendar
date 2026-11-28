@@ -4958,7 +4958,7 @@ function renderProdTable() {
   const gDept = isServiceBoard() ? "" : myViewDeptId();
   const shipDept = (state.departments || []).find(d => d.id === "d_deliver") || (state.departments || []).find(d => /ส่งมอบ|deliver/i.test(d.name || "")) || null;
   const depts = (state.departments || []).filter(d => !shipDept || d.id !== shipDept.id).filter(d => (state.tasks || []).some(t => taskStage(t, d.id)));
-  const searchHit = t => !filter.search || ((t.so || "") + " " + taskAvt(t) + " " + t.title + " " + (t.subtasks || []).map(x => (x.mo || "") + " " + (x.text || "")).join(" ")).toLowerCase().includes(filter.search);
+  const searchHit = t => !filter.search || ((t.so || "") + " " + taskAvt(t) + " " + t.title + " " + (t.subtasks || []).map(x => (x.mo || "") + " " + (x.text || "")).join(" ") + serialSearchText(t)).toLowerCase().includes(filter.search);
   const shipStg = t => shipDept ? taskStage(t, shipDept.id) : null;
   const shipOf = (t, sb) => shipStg(t) ? (sb ? deptDueForView(t, sb, shipDept.id) : (shipStg(t).due || t.date)) : (sb ? (sb.date || t.date) : t.date);
   const test = {
@@ -6833,9 +6833,17 @@ const SERIAL_SYNC_KEY = "sEFPqerCQPvbC13CCHXY6hsH";   // = Script Property SYNC_
 const SERIAL_SENT_KEY = "qc_serial_jobs_sent";
 let _serialSyncBusy = false, _serialSeenAt = "";
 function serialJobsSnapshot(board) {
+  const deps = board.departments || [];
+  const qc = deps.find(d => /^qc$/i.test(String(d.name || "").trim())) || deps.find(d => d.id === "d_4" || d.id === "d_qc");
+  const qcDone = c => {   // ★ วันที่แผนก QC เสร็จของตู้ = วันติ๊กข้อสุดท้าย เมื่อเช็คลิสต์ QC ของตู้นั้นติ๊กครบ → Date of Delivery ในทะเบียน
+    const items = qc ? (c.checklist || []).filter(i => i.deptId === qc.id) : [];
+    if (!items.length || items.some(i => !i.done)) return "";
+    const at = Math.max(0, ...items.map(i => +i.doneAt || 0));
+    return at ? isoDate(new Date(at)) : "";
+  };
   return (board.tasks || []).map(t => ({
     id: String(t.id), so: String(t.so || "").trim(), title: String(t.title || "").trim(),
-    cabs: (t.subtasks || []).map(c => ({ id: String(c.id), name: String(c.text || "").trim() }))
+    cabs: (t.subtasks || []).map(c => ({ id: String(c.id), name: String(c.text || "").trim(), qc: qcDone(c) }))
   }));
 }
 async function syncSerialJobs() {
@@ -6855,6 +6863,43 @@ async function syncSerialJobs() {
   finally { _serialSyncBusy = false; }
 }
 setInterval(syncSerialJobs, 30000);
+// ★ ค้นหาด้วยเลขซีเรียล (เช่น M602) ในช่องค้นหา → ขึ้นงานที่มีตู้เลขนั้น. รายการเลขย่อดึงจาก Apps Script ทุก 10 นาที (เก็บในเครื่อง)
+const SERIAL_MAP_KEY = "qc_serial_map";
+let _serialByTask = new Map(), _serialByJob = new Map(), _serialMapAt = 0, _serialMapBusy = false;
+function buildSerialIndex(rows) {
+  const byTask = new Map(), byJob = new Map(), add = (m, k, v) => { if (!k) return; const a = m.get(k) || []; a.push(v); m.set(k, a); };
+  (rows || []).forEach(r => {   // [serial, year, task_id, cabinet_id, job, cabinet]
+    const txt = `${r[0]} AVT ${r[0]}/${r[1]}`;
+    if (r[2]) add(byTask, String(r[2]), txt);
+    else add(byJob, String(r[4] || "").toUpperCase().replace(/\s+/g, ""), txt);
+  });
+  _serialByTask = byTask; _serialByJob = byJob;
+}
+function serialSearchText(t) {
+  if (!_serialByTask.size && !_serialByJob.size) return "";
+  const a = (_serialByTask.get(String(t.id)) || []).concat(_serialByJob.get(String(t.so || "").toUpperCase().replace(/\s+/g, "")) || []);
+  return a.length ? " " + a.join(" ") : "";
+}
+try { const c = JSON.parse(localStorage.getItem(SERIAL_MAP_KEY) || "null"); if (c && c.rows) { buildSerialIndex(c.rows); _serialMapAt = c.at || 0; } } catch (_) {}
+async function loadSerialMap() {
+  if (!SERIAL_SYNC_URL || !SERIAL_SYNC_KEY || _serialMapBusy || !navigator.onLine || document.visibilityState !== "visible") return;
+  if (Date.now() - _serialMapAt < 10 * 60 * 1000) return;
+  _serialMapBusy = true;
+  try {
+    const r = await fetch(SERIAL_SYNC_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "serialMap", key: SERIAL_SYNC_KEY }), redirect: "follow" });
+    const j = await r.json();
+    if (j && j.ok && Array.isArray(j.rows)) {
+      buildSerialIndex(j.rows); _serialMapAt = Date.now();
+      try { localStorage.setItem(SERIAL_MAP_KEY, JSON.stringify({ at: _serialMapAt, rows: j.rows })); } catch (_) {}
+      const q = document.getElementById("searchInput");
+      if (q && q.value.trim() && typeof renderAll === "function") renderAll();
+    }
+  } catch (e) { console.warn("serial map", e); }
+  finally { _serialMapBusy = false; }
+}
+setTimeout(loadSerialMap, 5000);
+setInterval(loadSerialMap, 60000);
 // ★ 2026-10-17 (Supabase egress 83%): remember which cloud version each calendar in this device's cache IS
 //   ({ id: { at: updated_at, h: hash of its JSON } }). On the next open/refresh a calendar whose cloud updated_at and
 //   cached content still match is reused from the device instead of downloaded again (opening the app / pull-to-refresh
@@ -8530,7 +8575,7 @@ function matchesFilter(filter) {
     if (filter.mine && !isMyTask(t)) return false;
     if (filter.priority && filter.priority !== "all" && t.priority !== filter.priority) return false;
     if (filter.search) {
-      const hay = ((t.so || "") + " " + taskAvt(t) + " " + t.title + " " + (t.description||"") + " " + (t.labels||[]).join(" ") + " " + (t.subtasks || []).map(s => (s.mo || "") + " " + (s.text || "")).join(" ")).toLowerCase();
+      const hay = ((t.so || "") + " " + taskAvt(t) + " " + t.title + " " + (t.description||"") + " " + (t.labels||[]).join(" ") + " " + (t.subtasks || []).map(s => (s.mo || "") + " " + (s.text || "")).join(" ") + serialSearchText(t)).toLowerCase();
       if (!hay.includes(filter.search)) return false;
     }
     return true;
