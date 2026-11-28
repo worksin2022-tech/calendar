@@ -2983,6 +2983,7 @@ body.chip-dragging .task-chip.span-pull { pointer-events: none; }
 .subtask-row .sub-serial { display: none; flex: 0 0 104px; box-sizing: border-box; align-self: center; font-size: 12px; font-weight: 700; padding-left: 6px; color: var(--text); white-space: nowrap; overflow: hidden; }   /* ★ 2026-11-28 เลขซีเรียลในช่อง MO */
 .show-serial .subtask-row input.sub-mo { display: none; }
 .show-serial .subtask-row .sub-serial { display: block; }
+.show-serial .subtask-row .sub-serial:empty::before { content: "ยังไม่มีเลข"; font-weight: 400; color: var(--text-faint); }
 .m-sheet .show-serial .subtask-row .sub-serial { flex: 0 0 120px; }
 .sub-idsw { display: inline-flex; gap: 2px; padding: 2px; margin-left: 8px; vertical-align: middle; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); }
 .sub-idsw[hidden] { display: none; }
@@ -11104,7 +11105,7 @@ function openTaskModal(taskId, defaults={}) {
     // ★ 2026-11-28 สวิตช์ MO / Serial (เลขซีเรียลจากแอพ Serial Number) — จำต่อเครื่อง ไม่แตะการตั้งค่าปฏิทิน
     const idSw = modal.querySelector("[data-idsw]");
     if (idSw) {
-      const hasSer = (task.subtasks || []).some(serialOfCab);
+      const hasSer = root && root.activeBoard === "factory";   // ★ แสดงตลอดในปฏิทินโรงงาน (เจ้าของ: ให้ทีมเห็นว่าตู้ไหนยังไม่ได้ขอเลข)
       const applyIdSw = () => {
         const v = hasSer && localStorage.getItem("qc_cab_id_view") !== "mo" ? "serial" : "mo";   // ค่าเริ่มต้น = Serial (เจ้าของสั่ง)
         idSw.hidden = !hasSer;
