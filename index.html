@@ -379,6 +379,18 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .chip-so-row .as-stack { margin-left: auto; flex: 0 0 auto; }
 .chip-avt { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .chip-title-row .chip-so + .chip-so, .chip-so-row .chip-so + .chip-so { margin-left: -2px; }
+.chip-chg { display: inline-flex; align-items: center; height: 15px; line-height: 15px; padding: 0 5px; border-radius: 4px; background: rgba(217,45,32,.12); color: var(--danger); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.chg-banner { display: flex; align-items: flex-start; gap: 8px; padding: 8px 18px; background: rgba(217,45,32,.08); color: var(--danger); font-size: 13px; font-weight: 600; border-bottom: 1px solid rgba(217,45,32,.25); }
+.chg-banner .ico { flex: none; margin-top: 2px; }
+.chg-banner-list { display: flex; flex-direction: column; gap: 2px; }
+.chg-banner-list span { color: var(--text-dim); font-weight: 500; }
+.chg-reps { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; }
+.chg-rep { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chg-rep-dept { font-weight: 700; min-width: 110px; }
+.chg-rep-ok { color: #12b76a; font-weight: 600; }
+.chg-rep-na { color: var(--text-dim); font-weight: 600; }
+.chg-rep-wait { color: var(--danger); font-weight: 600; }
+.chg-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .chip-so { flex: 0 1 auto; min-width: 0; max-width: 100%; height: 15px; line-height: 15px; padding: 0 5px; border-radius:4px; background:rgba(16,24,40,.07); color:var(--text-dim); font-size: 10px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-so { flex: 0 1 auto; min-width: 0; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; height: 18px; line-height: 18px; border-radius:4px; background:var(--b-eef0f3, #eef0f3); color:var(--text-dim); font-size: 10.5px; font-weight: 600; }
 /* ★ 2026-10-11 workflow bar at the top of the project popup */
@@ -8416,7 +8428,8 @@ function renderTaskChip(t, position = "single", showLabel = true) {
   const soTag = chipRefTags(t);
   const noDept = !isServiceBoard() && !(t.deptStages || []).length && (state.departments || []).length
     ? `<span class="chip-nodept" title="ยังไม่ได้เลือกแผนกที่ได้รับมอบหมาย">ไม่มีแผนก</span>` : "";
-  const badgeRow = (badges || flag || inlineFields || noDept) ? `<div class="task-substatus">${noDept}${badges}${flag}${inlineFields}</div>` : "";
+  const chgTag = chgChipHtml(t);
+  const badgeRow = (badges || flag || inlineFields || noDept || chgTag) ? `<div class="task-substatus">${chgTag}${noDept}${badges}${flag}${inlineFields}</div>` : "";
   const fieldRow = (position === "single" && fchips.length) ? `<div class="chip-fields">${fieldHtml}</div>` : "";
   // single-day card: SO on its own line above the name; multi-day bars have a fixed lane height → SO inline before the name
   const soRow = soTag && position === "single";
@@ -8751,7 +8764,8 @@ function renderDeptChip(t, stage, position = "single", subs = null) {
   // when several departments are in view, mark which dept this chip belongs to
   const deptDot = activeViewDepts().length > 1 ? deptIco(dept) : "";
   const soTag = chipRefTags(t);
-  const badgeRow = (badges || flag || doneBadge) ? `<div class="task-substatus">${badges}${flag}${doneBadge}</div>` : "";
+  const chgTag = chgChipHtml(t);
+  const badgeRow = (badges || flag || doneBadge || chgTag) ? `<div class="task-substatus">${chgTag}${badges}${flag}${doneBadge}</div>` : "";
   // selected custom-field values for this department, flagged to show on chips
   const fchips = [...sharedFieldChips(t), ...stageFieldChips(t, deptId)];
   const fieldRow = (fchips.length && !isSpan) ? `<div class="chip-fields">${fchips.map(f =>
@@ -9511,13 +9525,15 @@ function attachAutocomplete(input, getItems, opts = {}) {
    public online form via Supabase) ----------
    kind "structure" → สร้างงานใน board drawing ("เขียนแบบวงจรไฟฟ้า" ตั้งแต่ 2026-10-08); kind "circuit" (พักใช้งาน) → ปฏิทินผลิต (active board) ที่ด่านเขียนแบบ,
    เลือก "สร้างใหม่" หรือ "แนบกับงานที่ยังไม่เขียนแบบ" (ชื่อโครงการตรงกับงานที่ยังไม่เขียนแบบเป๊ะ). แจ้งเตือนแผนกเขียนแบบ. */
-function buildReqTask(ws, project, due, detail, reqMeta, summary, photo, files, driveFolderId) {
-  const dept = drawingDeptOf(ws);
+function buildReqTask(ws, project, due, detail, reqMeta, summary, photo, files, driveFolderId, depts) {
+  // depts = the departments the requester chose (★ 2026-11-29); none → the drawing department, as before
+  const list = Array.isArray(depts) && depts.length ? depts : [drawingDeptOf(ws)].filter(Boolean);
+  const dept = list[0] || null;
   return {
     id: uid("t"), title: project, ...(reqMeta.so ? { so: reqMeta.so } : {}), ...(reqMeta.dwgNo ? { avt: String(reqMeta.dwgNo).trim() } : {}), description: detail, date: due, startDate: null,
     statusId: (ws.statuses[0] || {}).id, priority: "none", labels: ["คำขอแบบ"], subtasks: [],
-    deptStages: dept ? [{ deptId: dept.id, due, done: false, fields: {} }] : [],
-    comments: [{ id: uid("al"), type: "alert", author: reqMeta.submitter, toDept: dept && dept.id, text: summary, photo: photo || null, ...(files && files.length ? { files } : {}), at: Date.now(), ack: false }],
+    deptStages: list.map(d => ({ deptId: d.id, due, done: false, fields: {} })),
+    comments: [{ id: uid("al"), type: "alert", author: reqMeta.submitter, toDept: dept && dept.id, ...(list.length > 1 ? { toDepts: list.map(d => d.id) } : {}), text: summary, photo: photo || null, ...(files && files.length ? { files } : {}), at: Date.now(), ack: false }],
     request: reqMeta, createdAt: Date.now(), updatedAt: Date.now(),
     ...(driveFolderId ? { driveFolderId } : {}),
   };
@@ -9536,7 +9552,7 @@ function salesOptionsHtml(cur) {
   return `<option value="">— เลือกทีม —</option>` + list.map(x => `<option value="${escapeHtml(x)}"${x === sel ? " selected" : ""}>${escapeHtml(x)}</option>`).join("");
 }
 // routes one drawing request into a task. returns { boardName, attached, title } for the caller's toast/summary.
-function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, imported, sentAt }) {
+function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, imported, sentAt, want }) {
   const fb = filedBy || (!imported && currentProfile ? currentProfile.id : "");
   const reqMeta = { kind, dwgNo: dwg, submitter, salesTeam: sales, at: sentAt || Date.now(), ...(so ? { so } : {}), ...(fb ? { filedById: fb } : {}) };
   // ★ 2026-11-03 the requester follows the job automatically (🔔 in the job header) → new Activity comments reach them
@@ -9546,14 +9562,26 @@ function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, f
   if (kind === "structure") {
     const ws = root.boards.drawing;
     if (!ws) { toast(`คุณไม่มีสิทธิ์เข้าปฏิทิน “${boardNameOf("drawing")}” — ให้ admin ติ๊กสิทธิ์ให้ก่อน`); return { boardName: boardNameOf("drawing"), attached: false, title: project, denied: true }; }
-    const nt = buildReqTask(ws, project, due, detail, reqMeta, summary, photo, files, driveFolderId);
+    // ★ 2026-11-29 the departments the requester chose (want = ["structure","circuit"]); none = old single-department routing
+    const wantDepts = Array.isArray(want) && want.length ? deptsForRoles(ws, want) : [];
+    const missing = (want || []).filter(w => !deptsForRoles(ws, [w]).length);
+    if (missing.length) toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนก${missing.map(w => WANT_LABEL[w]).join(", ")} — เพิ่มที่ ⚙ › แผนก`);
+    const sum = wantDepts.length ? summary.replace(/^📐 คำขอเขียนแบบวงจรไฟฟ้า/, `📐 คำขอเขียนแบบ → ${wantDepts.map(d => d.name).join(", ")}`) : summary;
+    const nt = buildReqTask(ws, project, due, detail, reqMeta, sum, photo, files, driveFolderId, wantDepts);
     // ★ 2026-10-09: taken in through "ดึงคำขอจากฟอร์ม" = the drawing team already saw it → the request note is
     //   acknowledged by whoever imported it (no "รับทราบ" to press, no push to their own department)
-    if (imported) Object.assign(nt.comments[0], { ack: true, ackBy: currentUser(), ackAt: Date.now() });
+    // ★ 2026-11-29: a chosen department the importer is NOT in still gets the alert + push (e.g. วงจร imports a โครงสร้าง+วงจร request)
+    let alertOthers = false;
+    if (imported) {
+      const al = nt.comments[0], my = myDeptIn(ws);
+      const others = wantDepts.length ? alertDepts(al).filter(id => !sameDept(id, my)) : [];
+      if (others.length) { al.toDept = others[0]; if (others.length > 1) al.toDepts = others; else delete al.toDepts; alertOthers = true; }
+      else Object.assign(al, { ack: true, ackBy: currentUser(), ackAt: Date.now() });
+    }
     follow(nt);
     ws.tasks.push(nt);
     saveState(); renderAll();
-    if (!imported) pushForComment(nt, nt.comments[0], "drawing");
+    if (!imported || alertOthers) pushForComment(nt, nt.comments[0], "drawing");
     if (!imported) pushNotify("alert", "📐 คำขอเขียนแบบวงจรไฟฟ้าใหม่", `${project} · DWG ${dwg}`, "dr-" + Date.now());
     return { boardName: boardNameOf("drawing"), attached: false, title: project };
   }
@@ -9586,6 +9614,173 @@ function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, f
   if (!imported) pushForComment(nt, nt.comments[0]);
   pushNotify("alert", "📐 ขอเขียนแบบวงจร (งานใหม่)", `${project} · DWG ${dwg}`, "dr-" + Date.now());
   return { boardName: (root.boardMeta.find(b => b.id === root.activeBoard) || {}).name, attached: false, title: project };
+}
+
+/* ---------- ★ 2026-11-29 คำขอแก้ไขแบบ (kind "change", supabase-slice18-change.sql) ----------
+   ฝ่ายขายยื่น "แก้ไขแบบ (งานเดิม)" → ทีมเขียนแบบนำเข้า → แจ้งเตือนเดียวถึงทุกแผนกเขียนแบบในปฏิทิน drawing (โครงสร้าง + วงจร),
+   ส่งถึงทุกแผนกเสมอ (ผู้ยื่นเลือกเองไม่ได้). แต่ละแผนกตอบเอง: แก้แล้ว (Rev) / ไม่กระทบ — คนในแผนกตอบแทนทั้งแผนก (c.chg.rep[deptId]).
+   ครบทุกแผนก → c.chg.done + c.ack + push ถึงผู้ยื่น. สรุปสถานะเขียนกลับ drawing_requests.replies → งานที่ AVT/SO ตรงกันในทุกปฏิทินขึ้นป้าย "แก้แบบ"
+   จนกว่าจะครบ. ไม่เปลี่ยนข้อมูลเดิม: งานที่มีอยู่แล้วแค่เพิ่มด่านแผนกที่ยังไม่มี + แจ้งเตือน 1 รายการ. */
+const CHG_STRUCT_RE = /โครงสร้าง|structure/i;
+const CHG_CIRCUIT_RE = /วงจร|ไฟฟ้า|circuit|electric/i;
+function chgKey(v) { return String(v || "").toUpperCase().replace(/[\s\-_/.]/g, ""); }
+function changeTargetDepts(ws) {
+  const depts = (ws && ws.departments) || [];
+  const st = depts.filter(d => CHG_STRUCT_RE.test(d.name || ""));
+  let ci = depts.filter(d => !st.includes(d) && CHG_CIRCUIT_RE.test(d.name || ""));
+  if (!ci.length) ci = depts.filter(d => !st.includes(d) && /เขียนแบบ|ออกแบบ|drawing|design/i.test(d.name || "")).slice(0, 1);
+  if (!ci.length) ci = depts.filter(d => !st.includes(d)).slice(0, 1);
+  return { list: [...st, ...ci], hasStruct: st.length > 0 };
+}
+// roles chosen on the request form ("structure" / "circuit") → departments of the drawing calendar
+function deptsForRoles(ws, roles) {
+  const depts = (ws && ws.departments) || [];
+  const st = depts.filter(d => CHG_STRUCT_RE.test(d.name || ""));
+  const ci = changeTargetDepts(ws).list.filter(d => !st.includes(d));
+  return [...(roles.includes("structure") ? st : []), ...(roles.includes("circuit") ? ci : [])];
+}
+const WANT_LABEL = { structure: "โครงสร้าง", circuit: "วงจรไฟฟ้า" };
+function reqWant(row) { const w = row && row.replies && Array.isArray(row.replies.want) ? row.replies.want : []; return w.filter(x => WANT_LABEL[x]); }
+function findChangeTask(ws, dwg, so, project) {
+  const tasks = (ws && ws.tasks) || [], a = chgKey(dwg), s = chgKey(so), p = String(project || "").trim();
+  return (a && tasks.find(t => chgKey(taskAvt(t)) === a)) || (s && tasks.find(t => chgKey(t.so) === s)) || (p && tasks.find(t => (t.title || "").trim() === p)) || null;
+}
+function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, sentAt, reqId }) {
+  const ws = root.boards.drawing;
+  if (!ws) { toast(`คุณไม่มีสิทธิ์เข้าปฏิทิน “${boardNameOf("drawing")}” — ให้ admin ติ๊กสิทธิ์ให้ก่อน`); return { denied: true }; }
+  const { list: depts, hasStruct } = changeTargetDepts(ws);
+  if (!depts.length) { toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนก — เพิ่มที่ ⚙ › แผนก ก่อน`); return { denied: true }; }
+  const reqMeta = { kind: "change", dwgNo: dwg, submitter, salesTeam: sales, at: sentAt || Date.now(), ...(so ? { so } : {}), ...(filedBy ? { filedById: filedBy } : {}) };
+  const summary = ["✏️ คำขอแก้ไขแบบ", ...(so ? [`SO: ${so}`] : []), `เลข DWG: ${dwg}`, `ผู้ยื่น: ${submitter}${sales ? ` · Sales: ${sales}` : ""}`].concat(detail ? [detail] : []).join("\n");
+  const c = { id: uid("al"), type: "alert", author: submitter, toDept: depts[0].id, toDepts: depts.map(d => d.id), text: summary, photo: photo || null,
+    ...(files && files.length ? { files } : {}), at: Date.now(), ack: false, chg: { reqId: reqId || null, filedBy: filedBy || "", rep: {} } };
+  let t = findChangeTask(ws, dwg, so, project);
+  const attached = !!t;
+  if (t) {
+    if (!Array.isArray(t.deptStages)) t.deptStages = [];
+    depts.forEach(d => { if (!taskStage(t, d.id)) t.deptStages.push({ deptId: d.id, due, done: false, fields: {} }); });
+    if (!Array.isArray(t.comments)) t.comments = [];
+    t.comments.push(c);
+    if (driveFolderId && !t.driveFolderId) t.driveFolderId = driveFolderId;
+    t.updatedAt = Date.now();
+  } else {
+    t = { id: uid("t"), title: project, ...(so ? { so } : {}), ...(dwg ? { avt: String(dwg).trim() } : {}), description: detail, date: due, startDate: null,
+      statusId: (ws.statuses[0] || {}).id, priority: "none", labels: ["แก้ไขแบบ"], subtasks: [],
+      deptStages: depts.map(d => ({ deptId: d.id, due, done: false, fields: {} })), comments: [c], request: reqMeta,
+      createdAt: Date.now(), updatedAt: Date.now(), ...(driveFolderId ? { driveFolderId } : {}) };
+    ws.tasks.push(t);
+  }
+  const rid = drawRequesterId(reqMeta);
+  if (rid && !(t.followers || []).includes(rid)) t.followers = [...(t.followers || []), rid];
+  saveState(); renderAll();
+  pushForComment(t, c, "drawing");
+  pushNotify("alert", "✏️ คำขอแก้ไขแบบ", `${t.title} · DWG ${dwg}`, "chg-" + c.id);
+  syncChangeRow(c, ws);
+  return { boardName: boardNameOf("drawing"), attached, title: t.title, noStruct: !hasStruct };
+}
+function isChangeAlert(c) { return !!(c && c.type === "alert" && c.chg && typeof c.chg === "object"); }
+function chgMyDept(c) { const ws = root.boards.drawing || state, my = myDeptIn(ws); return my && alertDepts(c).includes(my) ? my : ""; }
+// reply rows "แผนก: ✓ แก้แล้ว Rev.C · ชื่อ · เวลา" / "รอตอบ"
+function chgRepsHtml(c) {
+  const ws = root.boards.drawing || state, rep = (c.chg && c.chg.rep) || {};
+  return `<div class="chg-reps">${alertDepts(c).map(id => {
+    const d = getDeptIn(ws, id) || { name: id }, r = rep[id];
+    const res = !r ? `<span class="chg-rep-wait">${ico("clock")} รอตอบ</span>`
+      : r.res === "done" ? `<span class="chg-rep-ok">${ico("check-circle")} แก้แล้ว${r.rev ? " Rev." + escapeHtml(r.rev) : ""}</span>`
+      : `<span class="chg-rep-na">— ไม่กระทบ</span>`;
+    return `<div class="chg-rep"><span class="chg-rep-dept">${escapeHtml(d.name)}</span>${res}${r ? `<span class="muted">${escapeHtml(r.by || "—")} · ${escapeHtml(formatDateTimeTH(r.at))}</span>` : ""}</div>`;
+  }).join("")}</div>`;
+}
+function chgBtnsHtml(c) {
+  return chgMyDept(c) && !((c.chg.rep || {})[chgMyDept(c)]) && !c.chg.done && !c.rejected
+    ? `<div class="chg-btns"><button type="button" class="btn btn-sm btn-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button><button type="button" class="btn btn-sm" data-chg="na">ไม่กระทบ</button></div>` : "";
+}
+// my department answers. returns true when something was written (caller saves)
+async function chgAsk(res) {
+  if (res !== "done") return { rev: "" };
+  const rev = await promptDialog({ title: "แก้แบบแล้ว", message: "Rev. ของแบบที่แก้", placeholder: "เช่น C", confirmText: "บันทึก" });
+  return rev === null ? null : { rev: String(rev).trim().replace(/^rev\.?\s*/i, "") };
+}
+function chgReply(task, c, res, rev) {
+  const ws = root.boards.drawing || state, my = chgMyDept(c);
+  if (!my || !isChangeAlert(c)) return false;
+  if (!c.chg.rep || typeof c.chg.rep !== "object") c.chg.rep = {};
+  if (c.chg.rep[my]) return false;
+  const d = getDeptIn(ws, my) || { name: "" }, at = Date.now();
+  c.chg.rep[my] = { res, ...(rev ? { rev } : {}), by: currentUser(), ...(currentProfile ? { byId: currentProfile.id } : {}), at };
+  if (!Array.isArray(c.acks)) c.acks = [];
+  if (currentProfile && !c.acks.some(a => a && a.id === currentProfile.id)) c.acks.push({ id: currentProfile.id, name: currentUser(), at });
+  logActivity(task, res === "done" ? `✏️ แก้แบบแล้ว${rev ? " Rev." + rev : ""} (${d.name})` : `✏️ ไม่กระทบแบบ (${d.name})`);
+  if (alertDepts(c).every(id => c.chg.rep[id]) && !c.chg.done) {
+    c.chg.done = true;
+    if (!c.ack) { c.ack = true; c.ackBy = currentUser(); c.ackAt = at; }
+    const to = drawRequesterId({ filedById: c.chg.filedBy, submitter: c.author });
+    if (to) sendPush({ userIds: [to], boardId: "drawing", taskId: task.id, title: "✅ แก้แบบครบทุกแผนกแล้ว", body: `${task.title}${taskAvt(task) ? " · " + taskAvt(task) : ""}`, tag: "chg-done-" + c.id });
+  }
+  task.updatedAt = at;
+  syncChangeRow(c, ws);
+  return true;
+}
+// wire the แก้แล้ว / ไม่กระทบ buttons inside el; after() = save + repaint of the caller
+function wireChgBtns(el, task, c, after) {
+  el.querySelectorAll("[data-chg]").forEach(b => b.addEventListener("click", async () => {
+    const ans = await chgAsk(b.dataset.chg);
+    if (!ans) return;
+    if (chgReply(task, c, b.dataset.chg, ans.rev)) after();
+  }));
+}
+// summary → drawing_requests.replies { need:[ชื่อแผนก], rep:{ ชื่อแผนก:{res,rev,by,at} } } (+ status done when every department answered)
+async function syncChangeRow(c, ws) {
+  if (!isChangeAlert(c) || !c.chg.reqId) return;
+  const sb = getSupabase(); if (!sb) return;
+  const nm = id => (getDeptIn(ws, id) || { name: id }).name;
+  const rep = {};
+  Object.keys(c.chg.rep || {}).forEach(id => { const r = c.chg.rep[id]; rep[nm(id)] = { res: r.res, rev: r.rev || "", by: r.by || "", at: r.at || 0 }; });
+  const upd = { replies: { need: alertDepts(c).map(nm), rep }, ...(c.chg.done ? { status: "done" } : {}) };
+  try {
+    const { error } = await sb.from("drawing_requests").update(upd).eq("id", c.chg.reqId);
+    if (error) console.warn("change request sync:", error.message);
+    else refreshOpenChanges();
+  } catch (e) { console.warn("change request sync:", e); }
+}
+// open change requests (pending + imported) for the "แก้แบบ" tag on every calendar — small rows, refreshed every 5 min
+let _openChanges = [], _openChangesSig = "";
+async function refreshOpenChanges() {
+  const sb = getSupabase(); if (!sb || !currentProfile) return;
+  try {
+    const { data, error } = await sb.from("drawing_requests").select("id,dwg_no,so,project,detail,status,replies,created_at").eq("kind", "change").in("status", ["pending", "imported"]);
+    if (error) return;   // slice 18 not run yet → no tags
+    const sig = JSON.stringify(data || []);
+    if (sig === _openChangesSig) return;
+    _openChangesSig = sig; _openChanges = data || [];
+    renderAll();
+    document.querySelectorAll("[data-chg-banner]").forEach(el => { el.innerHTML = chgBannerHtml({ avt: el.dataset.avt, so: el.dataset.so }); });   // a job popup that is open
+  } catch (_) {}
+}
+setInterval(() => { if (document.visibilityState === "visible") refreshOpenChanges(); }, 300000);
+function openChangesFor(t) {
+  if (!_openChanges.length || !t) return [];
+  const a = chgKey(taskAvt(t)), s = chgKey(t.so);
+  return _openChanges.filter(r => (a && chgKey(r.dwg_no) === a) || (s && r.so && chgKey(r.so) === s));
+}
+function openChangeWaiting(r) {   // department names still to answer ([] + pending = the drawing team hasn't taken it in yet)
+  const rp = r.replies && typeof r.replies === "object" ? r.replies : {};
+  const need = Array.isArray(rp.need) ? rp.need : [], rep = rp.rep || {};
+  return need.filter(n => !rep[n]);
+}
+function openChangeLabel(r) {
+  const w = openChangeWaiting(r);
+  return r.status === "pending" || !w.length ? "รอทีมเขียนแบบรับ" : "รอแก้แบบ: " + w.join(", ");
+}
+function chgChipHtml(t) {
+  const rows = openChangesFor(t);
+  return rows.length ? `<span class="chip-chg" title="${escapeHtml(rows.map(openChangeLabel).join(" · "))}">แก้แบบ</span>` : "";
+}
+function chgBannerHtml(t) {
+  const rows = openChangesFor(t);
+  if (!rows.length) return "";
+  return `<div class="chg-banner">${ico("alert")}<div class="chg-banner-list">${rows.map(r =>
+    `<div>${escapeHtml(openChangeLabel(r))}${r.detail ? ` <span>— ${escapeHtml(String(r.detail).split("\n")[0].slice(0, 120))}</span>` : ""}</div>`).join("")}</div></div>`;
 }
 
 /* ---------- Import requests submitted through the public online form (Supabase) ----------
@@ -9650,7 +9845,8 @@ async function openImportRequestsModal() {
   rows.forEach(row => {
     const card = document.createElement("div");
     card.className = "alert-card am2-card am2-dept";
-    const kindLabel = row.kind === "structure" ? "เขียนแบบวงจรไฟฟ้า" : "เขียนแบบวงจรไฟฟ้า (ปฏิทินผลิต)";
+    const kindLabel = row.kind === "change" ? "แก้ไขแบบ (งานเดิม) → ทุกแผนก"
+      : row.kind === "structure" ? (reqWant(row).length ? "ขอแบบใหม่ → " + reqWant(row).map(w => WANT_LABEL[w]).join(" + ") : "เขียนแบบวงจรไฟฟ้า") : "เขียนแบบวงจรไฟฟ้า (ปฏิทินผลิต)";
     const who = row.submitter || "—", at = new Date(row.created_at).getTime();
     card.innerHTML = `
       <div class="am2-av"><span class="am2-ini">${escapeHtml(who.slice(0, 1))}</span></div>
@@ -9684,14 +9880,17 @@ async function openImportRequestsModal() {
         photo = (rf.find(f => /^image\//.test(f.mime || "")) || {}).url || null;
         extra = "\nไฟล์แนบ: " + rf.map(f => `${f.name} ${f.url}`).join(" · ");
       }
-      const result = routeDrawingRequest({ kind: row.kind, project: row.project, so: row.so || "", dwg: row.dwg_no, due: row.due_date, detail: (row.detail || "") + extra, submitter: row.submitter, filedBy: row.filed_by || "", sales: row.sales_team || "", photo, files, imported: true, sentAt: row.created_at ? new Date(row.created_at).getTime() : null });
+      const route = row.kind === "change" ? routeChangeRequest : routeDrawingRequest;
+      const result = route({ kind: row.kind, reqId: row.id, want: reqWant(row), project: row.project, so: row.so || "", dwg: row.dwg_no, due: row.due_date, detail: (row.detail || "") + extra, submitter: row.submitter, filedBy: row.filed_by || "", sales: row.sales_team || "", photo, files, imported: true, sentAt: row.created_at ? new Date(row.created_at).getTime() : null });
       if (!result.denied && files.length) queueUpload(files, null);
       if (result.denied) return;   // no access to the structure calendar → leave the request pending
       const sb = getSupabase();
       const { error } = await sb.from("drawing_requests").update({ status: "imported", imported_at: new Date().toISOString() }).eq("id", row.id);
       if (error) toast("นำเข้าในแอปแล้ว แต่อัปเดตสถานะบน Supabase ไม่สำเร็จ: " + error.message);
-      else toast(row.kind === "structure" ? `นำเข้า “${row.project}” เข้าปฏิทิน ${boardNameOf("drawing")} แล้ว` : (result.attached ? `แนบกับ “${result.title}” แล้ว` : `สร้างงานใหม่ “${row.project}” แล้ว`));
-      refreshImportBadge();
+      else toast(row.kind === "change"
+        ? `${result.attached ? `แนบคำขอแก้ไขกับ “${result.title}”` : `สร้างงาน “${result.title}”`} แล้ว — แจ้งทุกแผนกเขียนแบบ${result.noStruct ? " (ยังไม่มีแผนกโครงสร้าง — เพิ่มที่ ⚙ › แผนก)" : ""}`
+        : row.kind === "structure" ? `นำเข้า “${row.project}” เข้าปฏิทิน ${boardNameOf("drawing")} แล้ว` : (result.attached ? `แนบกับ “${result.title}” แล้ว` : `สร้างงานใหม่ “${row.project}” แล้ว`));
+      refreshImportBadge(); refreshOpenChanges();
       resolveCard();
     });
     card.querySelector("[data-reject]").addEventListener("click", async () => {
@@ -10863,7 +11062,8 @@ function openMyRejectedModal() {
 /* ---------- Drawing request form (ยื่นขอแบบ) — in-app modal, uses routeDrawingRequest() above ---------- */
 // edit = a rejected drawing_requests row → the form opens filled in and "ยื่นใหม่" puts that same row back to pending
 function openDrawRequestModal(edit) {
-  let kind = "structure";              // structure = the drawing calendar (now เขียนแบบวงจรไฟฟ้า) · circuit = paused (2026-10-08)
+  // structure = the drawing calendar (now เขียนแบบวงจรไฟฟ้า) · circuit = paused (2026-10-08) · ★ 2026-11-29 change = แก้ไขแบบงานเดิม → ทุกแผนกเขียนแบบ
+  let kind = edit && edit.kind === "change" ? "change" : "structure";
   // ★ 2026-10-09: no access to the drawing calendar → the SAME in-app form sends a request to the queue (drawing_requests,
   //   like the online form) — the drawing team takes it in with "ดึงคำขอจากฟอร์ม". Needs no calendar access. 1 photo max.
   const queued = true;   // ★ 2026-10-09 (owner): EVERY request waits in the queue — the drawing team reviews and takes it in
@@ -10880,10 +11080,17 @@ function openDrawRequestModal(edit) {
         <div class="field">
           <label>ประเภทแบบ</label>
           <div class="dr-seg" data-kind>
-            <button type="button" data-k="structure" class="active">เขียนแบบวงจรไฟฟ้า</button>
-            <button type="button" data-k="circuit" class="dr-off" disabled title="พักการใช้งานชั่วคราว">พักใช้งาน</button>
+            <button type="button" data-k="structure" class="active">ขอแบบใหม่</button>
+            <button type="button" data-k="change">แก้ไขแบบ (งานเดิม)</button>
           </div>
           <span class="settings-toggle-sub" data-kind-hint></span>
+        </div>
+        <div class="field">
+          <label>ส่งถึงแผนก <span class="dr-req">*</span></label>
+          <div class="dr-seg" data-want>
+            <button type="button" data-w="structure">โครงสร้าง</button>
+            <button type="button" data-w="circuit">วงจรไฟฟ้า</button>
+          </div>
         </div>
         <div class="field-row" style="grid-template-columns:1fr 4fr">
           <div class="field" style="min-width:0"><label>SO</label><input type="text" data-f="so" autocomplete="off" /></div>
@@ -10895,7 +11102,7 @@ function openDrawRequestModal(edit) {
           <div class="field"><label>เลข DWG <span class="dr-req">*</span></label><input type="text" data-f="dwg" autocomplete="off" /></div>
           <div class="field"><label>วันที่ต้องการให้จบ <span class="dr-req">*</span></label><div data-df="due"></div><span class="settings-toggle-sub">ไม่ต่ำกว่า 2 วันทำการ (ไม่นับเสาร์-อาทิตย์)</span></div>
         </div>
-        <div class="field"><label>รายละเอียดเกี่ยวกับงาน เช่น จำนวนตู้</label><textarea data-f="detail" placeholder="เช่น 3 ตู้ MDB, ..."></textarea></div>
+        <div class="field"><label data-detail-label>รายละเอียดเกี่ยวกับงาน เช่น จำนวนตู้</label><textarea data-f="detail" placeholder="เช่น 3 ตู้ MDB, ..."></textarea></div>
         <div class="field-row">
           <div class="field"><label>ผู้ยื่น</label><input type="text" data-f="submitter" value="${escapeHtml(currentUser())}" readonly tabindex="-1" class="dr-ro" /></div>
           <div class="field"><label>ทีม Sales</label><select data-f="sales">${salesOptionsHtml(edit ? edit.sales_team || "" : "")}</select></div>
@@ -10931,13 +11138,31 @@ function openDrawRequestModal(edit) {
     modal.querySelectorAll(".dr-old-files .alert-photo").forEach(ph => ph.addEventListener("click", () => openPhotoLightbox(ph.src)));
   }
 
+  // ★ 2026-11-29 (owner): ขอแบบใหม่ → ผู้ยื่นเลือกแผนกเอง (โครงสร้าง / วงจรไฟฟ้า / ทั้งคู่) — เก็บใน drawing_requests.replies.want.
+  //   แก้ไขแบบ → ทุกแผนกเสมอ (ปุ่มล็อก)
+  let want = edit && edit.replies && Array.isArray(edit.replies.want) ? edit.replies.want.filter(w => w === "structure" || w === "circuit") : [];
+  const paintWant = () => modal.querySelectorAll("[data-want] button").forEach(b => {
+    b.classList.toggle("active", kind === "change" || want.includes(b.dataset.w));
+    b.disabled = kind === "change";
+  });
+  modal.querySelectorAll("[data-want] button").forEach(b => b.addEventListener("click", () => {
+    if (kind === "change") return;
+    want = want.includes(b.dataset.w) ? want.filter(w => w !== b.dataset.w) : [...want, b.dataset.w];
+    paintWant();
+  }));
   const kindHint = modal.querySelector("[data-kind-hint]");
   const attachHint = modal.querySelector("[data-attach-hint]");
   function refreshKind() {
     modal.querySelectorAll("[data-kind] button").forEach(b => b.classList.toggle("active", b.dataset.k === kind));
+    paintWant();
+    const dl = modal.querySelector("[data-detail-label]"), dt = pf("detail");
+    if (kind === "change") {
+      kindHint.textContent = "แก้ไขแบบส่งถึงทุกแผนกเสมอ — แต่ละแผนกต้องตอบ";
+      dl.innerHTML = `แก้อะไร <span class="dr-req">*</span>`; dt.placeholder = "เช่น เพิ่มมิเตอร์ PM2230 1 ตัว ที่ฟีดเดอร์ F3";
+    } else { dl.textContent = "รายละเอียดเกี่ยวกับงาน เช่น จำนวนตู้"; dt.placeholder = "เช่น 3 ตู้ MDB, ..."; }
     if (kind === "structure") {
       kindHint.textContent = queued ? "ส่งคำขอให้ทีมเขียนแบบรับเข้าปฏิทิน" : `จะสร้างในปฏิทิน “${boardNameOf("drawing")}”`;
-    } else {
+    } else if (kind === "circuit") {
       kindHint.textContent = "งานที่ได้แล้ว — อยู่ปฏิทินผลิต (board ปัจจุบัน). พิมพ์ชื่อใหม่ = สร้างงานใหม่ · เลือกจากรายการ = แนบกับงานที่ยังไม่เขียนแบบ";
     }
     checkAttach();
@@ -10953,7 +11178,22 @@ function openDrawRequestModal(edit) {
   refreshKind();
 
   // styled app dropdowns (replace native datalist)
-  attachAutocomplete(pf("project"), () => kind === "circuit" ? undrawnJobs().map(t => t.title).filter(Boolean) : [], { onPick: checkAttach });
+  // ★ 2026-11-29 แก้ไขแบบ: pick an existing job (any calendar I can open) → its SO / AVT fill the empty boxes
+  const chgJobs = () => {
+    const m = new Map();
+    visibleBoardIds().forEach(bid => ((root.boards[bid] || {}).tasks || []).forEach(t => {
+      const nm = (t.title || "").trim();
+      if (nm && (taskAvt(t) || (t.so || "").trim()) && !m.has(nm)) m.set(nm, t);
+    }));
+    return m;
+  };
+  attachAutocomplete(pf("project"), () => kind === "circuit" ? undrawnJobs().map(t => t.title).filter(Boolean) : kind === "change" ? [...chgJobs().keys()] : [], { onPick: (v) => {
+    checkAttach();
+    if (kind !== "change") return;
+    const t = chgJobs().get(String(v || "").trim()); if (!t) return;
+    if (!pf("so").value.trim() && (t.so || "").trim()) pf("so").value = t.so.trim();
+    if (!pf("dwg").value.trim() && taskAvt(t)) pf("dwg").value = taskAvt(t);
+  } });
 
   // attachments (photos + files → Google Drive; same pipeline as the task composer)
   const photoInput = modal.querySelector("[data-photo-input]");
@@ -10984,6 +11224,8 @@ function openDrawRequestModal(edit) {
     const sales = pf("sales").value.trim();
     if (!project) return toast("กรุณาใส่ชื่อโครงการ");
     if (!dwg) return toast("กรุณาใส่เลข DWG");
+    if (kind !== "change" && !want.length) return toast("กรุณาเลือกแผนกที่จะส่งถึง");
+    if (kind === "change" && !detail) return toast("กรุณาใส่ว่าแก้อะไร");
     if (!due) return toast("กรุณาเลือกวันที่ต้องการให้จบ");
     if (due < addWorkDaysIso(todayIso(), 2)) return toast("วันที่ต้องการให้จบต้องไม่ต่ำกว่า 2 วันทำการจากวันนี้ (ไม่นับเสาร์-อาทิตย์)");
 
@@ -11022,12 +11264,13 @@ function openDrawRequestModal(edit) {
       btn.textContent = "กำลังส่ง…";
       if (edit) files.unshift(...reqFiles(edit));   // the files already on the rejected request stay
       const photoUrl = (files.find(f => /^image\//.test(f.mime)) || {}).url || null;   // first photo — old requests / old importers use it
-      const row = { kind: "structure", project, dwg_no: dwg, due_date: due, detail: detail || null,
+      const row = { kind: kind === "change" ? "change" : "structure", project, dwg_no: dwg, due_date: due, detail: detail || null,
         submitter, sales_team: sales || null, photo_url: photoUrl, status: "pending" };
       // ★ 2026-10-11 so column (supabase-slice11.sql). Not run yet → SO goes in front of the project name instead, nothing is lost
       const payload = edit
         ? { ...row, files, so: so || null, reject_reason: null, imported_at: null, created_at: new Date().toISOString() }
         : { ...row, files, ...(so ? { so } : {}), ...(currentProfile ? { filed_by: currentProfile.id } : {}) };
+      if (row.kind !== "change") payload.replies = { want: want.slice() };   // ★ chosen departments (slice 18 column)
       let error = null, firstTry = true;
       for (let n = 0; n < 3; n++) {
         ({ error } = edit
@@ -11037,11 +11280,14 @@ function openDrawRequestModal(edit) {
         const msg = error.message || "";
         if (payload.so !== undefined && /\bso\b/i.test(msg)) { payload.project = `${so} ${project}`; delete payload.so; }
         else if (payload.filed_by !== undefined && /filed_by/i.test(msg)) delete payload.filed_by;   // supabase-slice16.sql not run yet → the name still matches the account
+        else if ("replies" in payload && /replies/i.test(msg)) delete payload.replies;   // slice 18 not run → old routing (one department)
         else if ("files" in payload && /files/i.test(msg)) { delete payload.files; if (files.length > 1) toast("ส่งแล้ว แต่เก็บได้แค่รูปแรก — ให้ admin รัน supabase-slice10.sql"); }
         else break;
       }
+      if (error && payload.kind === "change" && /kind/i.test(error.message || "")) throw new Error("ยังเปิดใช้ “แก้ไขแบบ” ไม่ได้ — ให้ admin รัน supabase-slice18-change.sql ก่อน");
       if (error) throw error;
-      toast(edit ? `ยื่นคำขอ “${project}” ใหม่แล้ว` : `ส่งคำขอเขียนแบบ “${project}” แล้ว — ทีมเขียนแบบจะรับเข้าปฏิทิน`);
+      toast(edit ? `ยื่นคำขอ “${project}” ใหม่แล้ว` : payload.kind === "change" ? `ส่งคำขอแก้ไขแบบ “${project}” แล้ว — แจ้งทุกแผนกเขียนแบบ` : `ส่งคำขอเขียนแบบ “${project}” แล้ว — ทีมเขียนแบบจะรับเข้าปฏิทิน`);
+      if (payload.kind === "change") refreshOpenChanges();
       refreshImportBadge();
       if (edit) refreshMyRejected();
       close();
@@ -11094,6 +11340,7 @@ function openTaskModal(taskId, defaults={}) {
         </div>
       </div>
       ${archView ? `<div class="arc-banner">${ico("archive")}<span>งานในคลังงาน — ดูอย่างเดียว</span>${canRestoreArc ? `<button type="button" class="btn btn-sm" data-arc-restore>นำกลับเข้าปฏิทิน</button>` : ""}</div>` : ""}
+      ${isNew || archView ? "" : `<div data-chg-banner data-avt="${escapeHtml(taskAvt(task))}" data-so="${escapeHtml((task.so || "").trim())}">${chgBannerHtml(task)}</div>`}
       <div class="task-split">
       <div class="modal-body">
         <div class="field tm-title-row">
@@ -12397,10 +12644,10 @@ function openTaskModal(taskId, defaults={}) {
           </div>
           ${quoteHtml(c)}${c.text ? `<div class="ta-alert-text">${mentionTextHtml(c)}</div>` : ""}
           ${attachmentsHtml(c, "ta-photo")}
-          ${c.rejected
+          ${isChangeAlert(c) ? chgRepsHtml(c) + chgBtnsHtml(c) : c.rejected
             ? `<div class="ta-alert-ack" style="color:var(--danger)">${ico("x-circle")} ปฏิเสธโดย ${escapeHtml(c.rejectedBy || "—")}${c.rejectReason ? " — " + escapeHtml(c.rejectReason) : ""} · ${formatDateTimeTH(c.rejectedAt)}</div>`
             : (c.ack ? `<div class="ta-alert-ack">✓ ${escapeHtml(alertAckText(c))}</div>` : "")}
-          ${alertIsForMe(c) ? `<div class="ta-alert-btns"><button class="btn btn-sm btn-ack ta-alert-ackbtn" data-ackbtn>✓ รับทราบ</button><button class="btn btn-sm btn-reject" data-rejectbtn>✕ ปฏิเสธ</button></div>` : ""}
+          ${alertIsForMe(c) && !isChangeAlert(c) ? `<div class="ta-alert-btns"><button class="btn btn-sm btn-ack ta-alert-ackbtn" data-ackbtn>✓ รับทราบ</button><button class="btn btn-sm btn-reject" data-rejectbtn>✕ ปฏิเสธ</button></div>` : ""}
           <div class="alert-replies" data-replies></div>`;
         al.querySelector("[data-pin]").addEventListener("click", () => togglePin(c));
         al.querySelector(".ta-del").addEventListener("click", () => {
@@ -12409,6 +12656,7 @@ function openTaskModal(taskId, defaults={}) {
           persistComments(); renderFeed(); renderBell();
         });
         wireAttachments(al); wireReply(al, c);
+        if (isChangeAlert(c)) wireChgBtns(al, task, c, () => { persistComments(); renderFeed(); renderBell(); });
         // ack / reject buttons — only the targeted department sees them
         const ackBtn = al.querySelector("[data-ackbtn]");
         if (ackBtn) ackBtn.addEventListener("click", () => {
@@ -17544,6 +17792,9 @@ const sentByMe = (c) => !!(c && c.author && currentProfile && c.author === curre
 function alertDepts(c) { return c && Array.isArray(c.toDepts) && c.toDepts.length ? c.toDepts : (c && c.toDept ? [c.toDept] : []); }
 function alertDoneForMe(c) {
   if (c.rejected) return true;
+  // ★ 2026-11-29 คำขอแก้ไขแบบ: done when MY department answered (or every department did) — not per person, and c.ack is ignored
+  //   (an older app version pressing รับทราบ must not close it for the other department)
+  if (isChangeAlert(c)) { const my = chgMyDept(c); return !!c.chg.done || !my || !!((c.chg.rep || {})[my]); }
   if (c.toUser || !Array.isArray(c.acks)) return !!c.ack;
   const me = currentProfile && currentProfile.id;
   return !!me && c.acks.some(a => a && a.id === me);
@@ -18004,7 +18255,7 @@ function openAlertPopup(list, opts = {}) {
           <div class="am2-tags"><span class="am2-kind">${kindLabel}</span>${bid !== root.activeBoard ? `<span class="am2-board">${ico("calendar")} ${escapeHtml(boardNameOf(bid))}</span>` : ""}</div>
           <button type="button" class="am2-task" data-open>${(task.so || "").trim() ? `<span class="am2-so">${escapeHtml(task.so.trim())}</span>` : ""}${escapeHtml(task.title || "(ไม่มีชื่องาน)")}</button>
           ${c.text ? `<div class="am2-msg am2-msg-clamp">${mentionTextHtml(c)}</div>` : ""}
-          ${res ? `<div class="am2-res${c.rejected ? " rej" : ""}">${res}</div>` : ""}
+          ${isChangeAlert(c) ? chgRepsHtml(c) : res ? `<div class="am2-res${c.rejected ? " rej" : ""}">${res}</div>` : ""}
         </div>`;
       card.querySelector("[data-open]").addEventListener("click", () => { close(); if (bid !== root.activeBoard) setBoard(bid); openTaskModal(task.id); });
       histEl.appendChild(card);
@@ -18043,10 +18294,12 @@ function openAlertPopup(list, opts = {}) {
         <button type="button" class="am2-task" data-open>${(task.so || "").trim() ? `<span class="am2-so">${escapeHtml(task.so.trim())}</span>` : ""}${escapeHtml(task.title || "(ไม่มีชื่องาน)")}</button>
         ${c.text ? `<div class="am2-msg">${mentionTextHtml(c)}</div>` : ""}
         ${attachmentsHtml(c, "alert-photo")}
+        ${isAlert && isChangeAlert(c) ? chgRepsHtml(c) : ""}
         ${isAlert ? `<div class="alert-replies" data-replies></div>` : ""}
         <div class="am2-actions">
-          <button class="am2-btn am2-ack" data-ack>${ico("check-circle")} รับทราบ</button>
-          ${isAlert ? `<button class="am2-btn am2-reject" data-reject>ปฏิเสธ</button>` : ""}
+          ${isAlert && isChangeAlert(c)
+            ? `<button class="am2-btn am2-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button><button class="am2-btn" data-chg="na">ไม่กระทบ</button>`
+            : `<button class="am2-btn am2-ack" data-ack>${ico("check-circle")} รับทราบ</button>${isAlert ? `<button class="am2-btn am2-reject" data-reject>ปฏิเสธ</button>` : ""}`}
           <button class="am2-btn am2-open" data-open2>เปิดงาน →</button>
         </div>
       </div>`;
@@ -18056,7 +18309,8 @@ function openAlertPopup(list, opts = {}) {
       card.remove(); const left = listEl.querySelectorAll(".alert-card").length; countEl.textContent = left; countEl.hidden = !left;
       if (!left) { if (opts.fromBell) { emptyPending(); showTab("history"); } else close(); }   // from the bell → land on the history
     };
-    card.querySelector("[data-ack]").addEventListener("click", () => {
+    if (isAlert && isChangeAlert(c)) wireChgBtns(card, task, c, () => { if (mentionPendingForMe(c)) ackMention(c); saveState(); renderAll(); resolveCard(); });
+    if (card.querySelector("[data-ack]")) card.querySelector("[data-ack]").addEventListener("click", () => {
       if (mentionPendingForMe(c)) ackMention(c);
       if (!isAlert) { task.updatedAt = Date.now(); saveState(); renderAll(); resolveCard(); return; }
       ackAlert(c);
@@ -18064,7 +18318,7 @@ function openAlertPopup(list, opts = {}) {
       task.updatedAt = Date.now(); saveState(); renderAll();
       resolveCard();
     });
-    if (isAlert) card.querySelector("[data-reject]").addEventListener("click", async () => {
+    if (card.querySelector("[data-reject]")) card.querySelector("[data-reject]").addEventListener("click", async () => {
       const reason = await promptDialog({ title: "ปฏิเสธคำขอ?", message: `จะแจ้งกลับไปที่ผู้ยื่น (${c.author || "—"})`, placeholder: "เหตุผลที่ปฏิเสธ (ไม่บังคับ)", confirmText: "ปฏิเสธ", danger: true });
       if (reason === null) return;   // cancelled
       c.ack = true; c.rejected = true; c.rejectedBy = currentUser(); c.rejectedAt = Date.now(); c.rejectReason = reason;
@@ -19304,6 +19558,7 @@ async function startApp() {
   else if (shouldAutoShowReport()) { markReportSeen(); openStatusReport(); }
   refreshPushSub();
   refreshImportBadge();   // fire-and-forget: check for pending online drawing requests (Supabase)
+  refreshOpenChanges();   // ★ 2026-11-29 open change requests → "แก้แบบ" tag on jobs
   setTimeout(() => refreshMyRejected(true), 2500);   // ★ 2026-11-17 my drawing requests that were rejected
   if (!window._rejVis) { window._rejVis = true; document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshMyRejected(true); }); }
   refreshPmoBadge(); setTimeout(flushPmoOutbox, 4000); setTimeout(pullPmoComments, 6000); setTimeout(pullPmoState, 7000);   // PMO bot: jobs waiting · queued commands · PMO comments · PMO ticks
