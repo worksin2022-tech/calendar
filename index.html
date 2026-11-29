@@ -9850,7 +9850,10 @@ const relDeptName = (k) => WANT_LABEL[k] || "";
 // the "แบบที่สั่งผลิต" section of a job popup. hooks.addComment(c, files) puts the Activity entry in the popup's task copy.
 function buildReleaseSection(box, task, hooks) {
   const body = box.querySelector("[data-rel-body]"), sum = box.querySelector("[data-rel-sum]");
+  // ★ 2026-11-29 (owner): a drafter's releases are their own department automatically (no picker); only someone outside the
+  //   drafting departments (e.g. an admin testing) picks one
   let rows = null, loading = false, result = "", relDept = myRelDept();
+  const autoDept = !!relDept;
   const curAvt = () => hooks.avt() || taskAvt(task);
   const list0 = () => (rows && !rows.error ? rows : []);
   const latestOf = (k, list) => (list || list0()).find(r => (r.dept || "") === (k || "")) || null;   // rows are newest first
@@ -9892,7 +9895,7 @@ function buildReleaseSection(box, task, hooks) {
     if (!avt) { body.innerHTML = `<div class="rel-empty">ใส่เลข AVT ของงานก่อน</div>`; return; }
     body.innerHTML = `
       <div class="rel-btns">
-        ${hooks.canRelease() ? `<span class="dr-seg rel-seg" data-rel-dept>${["structure", "circuit"].map(k => `<button type="button" data-k="${k}"${relDept === k ? ' class="active"' : ""}>${relDeptName(k)}</button>`).join("")}</span>
+        ${hooks.canRelease() ? `${autoDept ? "" : `<span class="dr-seg rel-seg" data-rel-dept>${["structure", "circuit"].map(k => `<button type="button" data-k="${k}"${relDept === k ? ' class="active"' : ""}>${relDeptName(k)}</button>`).join("")}</span>`}
         <button type="button" class="btn btn-sm btn-primary" data-rel-do>${ico("check-square")} Release สั่งผลิต</button>` : ""}
         <button type="button" class="btn btn-sm" data-rel-check>${ico("search")} ตรวจไฟล์</button>
         <input type="file" accept="application/pdf,.pdf" data-rel-file hidden>
