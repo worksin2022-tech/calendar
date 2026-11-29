@@ -2989,6 +2989,42 @@ body.chip-dragging .task-chip.span-pull { pointer-events: none; }
 .sub-idsw[hidden] { display: none; }
 .sub-idsw button { border: 0; background: transparent; border-radius: 999px; padding: 1px 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--text-dim); cursor: pointer; }
 .sub-idsw button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(16,24,40,.15); }
+/* ★ 2026-11-29 รันเลขซีเรียลจากหน้าต่างงาน */
+.ser-run { margin-left: 8px; vertical-align: middle; border: 0; border-radius: 999px; padding: 3px 14px; background: var(--accent); color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ser-run[hidden] { display: none; }
+.sr-overlay { z-index: 150; }
+.sr-modal { width: min(620px, 96vw); max-height: 90vh; display: flex; flex-direction: column; }
+.sr-modal .modal-head { gap: 8px; }
+.sr-modal input, .sr-modal select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+.sr-modal input[type=checkbox] { width: 17px; height: 17px; padding: 0; accent-color: var(--accent); justify-self: center; }
+.sr-sub { font-weight: 400; color: var(--text-dim); font-size: 13px; margin-left: 6px; }
+.sr-grow { flex: 1; }
+.sr-body { overflow: auto; padding: 6px 16px; min-height: 0; }
+.sr-row { display: grid; grid-template-columns: 22px 108px minmax(0,1fr) 62px 76px; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); }
+.sr-row.sr-h { border: 0; font-size: 11px; font-weight: 700; color: var(--text-dim); }
+.sr-row.off > .sr-seg, .sr-row.off > .sr-name, .sr-row.off > [data-qty] { opacity: .4; }
+.sr-row [data-qty] { width: 100%; text-align: center; }
+.sr-name { font-weight: 600; overflow-wrap: anywhere; }
+.sr-seg { display: inline-flex; }
+.sr-seg button { font: inherit; font-size: 13px; font-weight: 700; padding: 4px 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text-dim); cursor: pointer; }
+.sr-seg button + button { border-left: 0; }
+.sr-seg button:first-child { border-radius: 8px 0 0 8px; }
+.sr-seg button:last-child { border-radius: 0 8px 8px 0; }
+.sr-seg button.on-M { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.sr-seg button.on-D { background: #15803d; color: #fff; border-color: #15803d; }
+.sr-seg button.on-C { background: #b45309; color: #fff; border-color: #b45309; }
+.sr-skip { border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; color: var(--text-dim); cursor: pointer; padding: 4px 0; }
+.sr-skip:hover { color: var(--accent); }
+.sr-foot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.sr-sum { font-size: 12px; color: var(--text-dim); }
+.sr-pin, .sr-job { display: flex; align-items: center; gap: 10px; padding: 16px; }
+.sr-job { padding: 12px 16px 0; }
+.sr-pin input { width: 140px; letter-spacing: .3em; }
+.sr-msg { padding: 0 16px 12px; color: #dc2626; font-weight: 600; font-size: 13px; }
+.sr-empty { padding: 28px 0; text-align: center; color: var(--text-dim); font-weight: 600; }
+.sr-res { display: flex; gap: 14px; padding: 7px 0; border-top: 1px solid var(--border); }
+.sr-res b { min-width: 96px; }
+@media (max-width: 520px) { .sr-row { grid-template-columns: 20px 96px minmax(0,1fr) 46px 62px; gap: 5px; } .sr-seg button { padding: 4px 9px; } .sr-foot { flex-wrap: wrap; } }
 .subtask-row input.sub-size { flex: 0 0 132px; min-width: 0; color:var(--text-dim); font-size: 12px; padding-left: 6px; padding-right: 4px; }   /* ★ 2026-10-31 ขนาดตู้ */
 .tm-proj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 640px) { .tm-proj-grid { grid-template-columns: 1fr; } }
@@ -6914,7 +6950,7 @@ function buildSerialIndex(rows) {
   });
   _serialByTask = byTask; _serialByJob = byJob; _serialByCab = byCab;
 }
-let _serialByCab = new Map();
+let _serialByCab = new Map(), _serialLocalAt = 0;
 function serialListOfCab(sub) { return (sub && _serialByCab.get(String(sub.id))) || []; }
 // "D005/2027" · หลายใบ → "D010–D039/2026 (30)"
 function serialOfCab(sub) {
@@ -6949,11 +6985,12 @@ async function loadSerialMap() {
   if (!SERIAL_SYNC_URL || !SERIAL_SYNC_KEY || _serialMapBusy || !navigator.onLine || document.visibilityState !== "visible") return;
   if (Date.now() - _serialMapAt < 10 * 60 * 1000) return;
   _serialMapBusy = true;
+  const started = Date.now();
   try {
     const r = await fetch(SERIAL_SYNC_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ action: "serialMap", key: SERIAL_SYNC_KEY }), redirect: "follow" });
     const j = await r.json();
-    if (j && j.ok && Array.isArray(j.rows)) {
+    if (j && j.ok && Array.isArray(j.rows) && _serialLocalAt < started) {   // รันเลขในเครื่องระหว่างรอ = ของที่ดึงมาเก่ากว่า
       buildSerialIndex(j.rows); _serialMapAt = Date.now();
       try { localStorage.setItem(SERIAL_MAP_KEY, JSON.stringify({ at: _serialMapAt, rows: j.rows })); } catch (_) {}
       const q = document.getElementById("searchInput");
@@ -6963,6 +7000,207 @@ async function loadSerialMap() {
   finally { _serialMapBusy = false; }
 }
 setTimeout(loadSerialMap, 5000);
+// ★ 2026-11-29 รันเลขซีเรียลจากหน้าต่างงาน (เจ้าของสั่ง) — ใช้ PIN ของแอพ Serial Number (จำจนปิดแท็บ) เรียก all / allocate / skip ตัวเดียวกับแอพนั้น
+//   ไม่แตะข้อมูล/การตั้งค่าของปฏิทิน. กติกาตู้ที่ "มีเลขแล้ว" ต้องตรงกับ serialsOfJob ใน serial-number.html (cabinet id ก่อน → เลขนำเข้าจับด้วย Job + ชื่อตู้)
+const SERIAL_PIN_KEY = "qc_serial_pin";   // sessionStorage
+const SR_PFX = ["M", "D", "C"];
+const SR_RULES = [[/\b(MCP|COM|RTU|DDC|BTU|NCU|RELAY|SERVER|RACK|FUSE|GEAR|CONTROL|ZERO|POWER SUPPLY|PLC|UTILITY)\b/, "C"],
+                  [/\b(MDB|MCC|CAP|INTERCONNECTION|HOUSING)\b/, "M"], [/\b(DB|SDB|EDB|ACDB|LP|MTB|BOX|CB|ISOLATOR)\b/, "D"]];
+const srNormJob = s => String(s || "").toUpperCase().replace(/\s+/g, "");
+const srNormName = s => String(s || "").trim().replace(/\s+/g, " ").toUpperCase();
+const srTokens = s => String(s || "").toUpperCase().replace(/[^A-Z]+/g, " ").trim().split(" ").filter(t => t.length > 1 && t !== "PANEL");
+const srSerial = r => `${r.prefix}${String(r.number).padStart(3, "0")}`;
+function srGuess(rows, name) {
+  const t = srTokens(name);
+  if (!t.length) return "D";
+  const score = { M: 0, D: 0, C: 0 };
+  rows.forEach(r => {
+    if (r.status !== "active" || !r.cabinet) return;
+    const rt = srTokens(r.cabinet);
+    if (rt[0] && rt[0] === t[0]) score[r.prefix] += 3;
+    else if (t.some(x => rt.includes(x))) score[r.prefix] += 1;
+  });
+  const best = SR_PFX.reduce((a, b) => score[b] > score[a] ? b : a, "M");
+  if (score[best] > 0) return best;
+  const hit = SR_RULES.find(([re]) => re.test(t.join(" ")));
+  return hit ? hit[1] : "D";
+}
+function srHave(rows, cabs, job) {   // Map(cabinet id → [rows])
+  const act = rows.filter(r => r.status === "active"), used = new Set(), out = new Map();
+  cabs.forEach(c => {
+    const list = act.filter(x => x.cabinet_id && x.cabinet_id === c.id);
+    if (list.length) { out.set(c.id, list); list.forEach(r => used.add(r.id)); }
+  });
+  cabs.forEach(c => {
+    if (out.has(c.id)) return;
+    const r = act.find(x => !used.has(x.id) && !x.cabinet_id && job && srNormJob(x.job) === job && srNormName(x.cabinet) === srNormName(c.name));
+    if (r) { out.set(c.id, [r]); used.add(r.id); }
+  });
+  return out;
+}
+async function srApi(body) {
+  const r = await fetch(SERIAL_SYNC_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body), redirect: "follow" });
+  const j = await r.json();
+  if (!j.ok) throw Object.assign(new Error(j.error || "ผิดพลาด"), { code: j.code });
+  return j;
+}
+function srPublish(rows) {   // เลขที่เพิ่งรันขึ้นในช่อง Serial + ช่องค้นหาทันที ไม่รอรอบดึง 10 นาที
+  const y = new Date().getFullYear();
+  const list = rows.filter(r => r.status === "active" && Math.abs(r.year - y) <= 1).map(r => [srSerial(r), r.year, r.task_id || "", r.cabinet_id || "", r.job, r.cabinet]);
+  _serialLocalAt = _serialMapAt = Date.now();
+  buildSerialIndex(list);
+  try { localStorage.setItem(SERIAL_MAP_KEY, JSON.stringify({ at: _serialMapAt, rows: list })); } catch (_) {}
+}
+// ปุ่ม "รันเลข" ข้างสวิตช์ MO / Serial — เห็นเมื่อยังมีตู้ที่ไม่มีเลขจากแอพ
+function serialRunButton(modal, task, { show, refresh }) {
+  const btn = modal.querySelector("[data-serrun]");
+  if (!btn) return;
+  const pending = (task.subtasks || []).filter(c => String(c.text || "").trim() && !serialListOfCab(c).length);
+  btn.hidden = !(show && SERIAL_SYNC_URL && pending.length);
+  btn.onclick = e => { e.preventDefault(); e.stopPropagation(); openSerialRun(task, refresh); };
+}
+function openSerialRun(task, onDone) {
+  const thisYear = new Date().getFullYear(), who = currentUser();
+  const st = { data: null, year: thisYear, pick: new Map(), job: srNormJob(task.so), busy: false, msg: "", done: null };
+  let pin = "";
+  try { pin = sessionStorage.getItem(SERIAL_PIN_KEY) || ""; } catch (_) {}
+  const ov = document.createElement("div");
+  ov.className = "overlay sr-overlay";
+  document.body.appendChild(ov);
+  const close = () => { if (st.busy) return; ov.remove(); window.removeEventListener("keydown", onKey, true); };
+  function onKey(e) {
+    if (e.key !== "Escape" || document.querySelector(".confirm-overlay")) return;
+    e.preventDefault(); e.stopImmediatePropagation(); close();
+  }
+  window.addEventListener("keydown", onKey, true);
+  ov.addEventListener("mousedown", e => { if (e.target === ov && !st.data) close(); });
+  const cabs = () => (task.subtasks || []).map(c => ({ id: String(c.id), name: String(c.text || "").trim() })).filter(c => c.name);
+  const skipKey = c => `${task.id}|${c.id}`;
+  // สถานะของแต่ละตู้จากทะเบียน: มีเลขแล้ว / ไม่ต้องรัน / รอรัน
+  function view() {
+    const have = srHave(st.data.rows, cabs(), st.job), skips = new Set(st.data.skips || []);
+    const all = cabs().map(c => {
+      if (!st.pick.has(c.id)) st.pick.set(c.id, { on: true, p: srGuess(st.data.rows, c.name), qty: 1 });
+      return { ...c, have: have.get(c.id), skip: skips.has(skipKey(c)), pick: st.pick.get(c.id) };
+    });
+    return all.filter(c => !c.have);
+  }
+  const chosen = () => view().filter(c => !c.skip && c.pick.on);
+  async function load() {
+    st.busy = true; draw();
+    try {
+      const j = await srApi({ action: "all", years: [thisYear - 1, thisYear, thisYear + 1], pin });
+      if (j.role !== "full") throw Object.assign(new Error("PIN นี้ดูได้อย่างเดียว"), { code: "PIN" });
+      st.data = j.data; st.msg = "";
+      try { sessionStorage.setItem(SERIAL_PIN_KEY, pin); } catch (_) {}
+      srPublish(st.data.rows);
+      onDone && onDone();
+    } catch (e) { fail(e); }
+    st.busy = false; draw();
+  }
+  function fail(e) {
+    if (e.code === "PIN" || e.code === "RO") { pin = ""; st.data = null; try { sessionStorage.removeItem(SERIAL_PIN_KEY); } catch (_) {} st.msg = e.message; }
+    else st.msg = e.code ? e.message : "ติดต่อแอพ Serial Number ไม่ได้ — ลองใหม่";
+  }
+  async function skip(c, on) {
+    st.busy = true; draw();
+    try {
+      await srApi({ action: "skip", task_id: skipKey(c), so: st.job, title: `${task.title || ""} — ${c.name}`, by: who, skip: on, pin });
+      st.data.skips = (st.data.skips || []).filter(k => k !== skipKey(c)).concat(on ? [skipKey(c)] : []);
+      st.msg = "";
+    } catch (e) { fail(e); }
+    st.busy = false; draw();
+  }
+  async function run() {
+    const sel = chosen();
+    if (!st.job || !sel.length || st.busy) return;
+    const names = new Set(sel.map(c => srNormName(c.name)));
+    const dup = st.data.rows.filter(r => r.status === "active" && r.year === st.year && srNormJob(r.job) === st.job && names.has(srNormName(r.cabinet)));
+    if (dup.length && !await confirmDialog({ title: "งานนี้มีเลขของตู้ชื่อนี้แล้ว", message: dup.slice(0, 8).map(r => `${srSerial(r)} ${r.cabinet}`).join(" · ") + (dup.length > 8 ? ` · อีก ${dup.length - 8}` : ""), confirmText: "รันเลขเพิ่ม", danger: false, icon: "⚠️" })) return;
+    const items = [];
+    sel.forEach(c => { for (let i = 0; i < c.pick.qty; i++) items.push({ prefix: c.pick.p, cabinet: c.name, cabinet_id: c.id }); });
+    const sum = SR_PFX.map(p => [p, items.filter(i => i.prefix === p).length]).filter(x => x[1]).map(x => `${x[0]} ${x[1]} เลข`).join(" · ");
+    if (!await confirmDialog({ title: `รันเลข ${items.length} ตู้ ปี ${st.year}?`, message: `${st.job} · ${sum} · ผู้รันเลข: ${who}`, confirmText: "รันเลข", danger: false, icon: "✅" })) return;
+    if (st.busy) return;
+    st.busy = true; st.msg = ""; draw();
+    try {
+      // เช็คทะเบียนอีกรอบก่อนรัน — เครื่องอื่นอาจรันตู้เดียวกันไปแล้วระหว่างเปิดหน้าต่างนี้
+      const fresh = await srApi({ action: "all", years: [thisYear - 1, thisYear, thisYear + 1], pin });
+      st.data = fresh.data;
+      const have = srHave(st.data.rows, cabs(), st.job);
+      if (sel.some(c => have.has(c.id))) { srPublish(st.data.rows); st.msg = "บางตู้มีเลขแล้ว (รันจากเครื่องอื่น) — ตรวจรายการอีกครั้ง"; }
+      else {
+        const res = await srApi({ action: "allocate", year: st.year, job: st.job, project: String(task.title || "").trim(), items, by: who, task_id: String(task.id), pin });
+        st.done = res.rows || [];
+        st.data.rows = st.data.rows.concat(st.done);
+        srPublish(st.data.rows);
+      }
+    } catch (e) {
+      fail(e);
+      if (!e.code && st.data) {   // ไม่รู้ว่ารันสำเร็จหรือไม่ → ดึงทะเบียนใหม่ให้เห็นของจริง
+        try { st.data = (await srApi({ action: "all", years: [thisYear - 1, thisYear, thisYear + 1], pin })).data; srPublish(st.data.rows); st.msg = "การเชื่อมต่อขาด — ตรวจรายการด้านบนก่อนกดรันอีกครั้ง"; } catch (_) {}
+      }
+    }
+    st.busy = false; draw();
+    onDone && onDone();
+  }
+  function body() {
+    if (st.done) return `<div class="sr-body">${st.done.map(r => `<div class="sr-res"><b>${srSerial(r)}/${r.year}</b><span>${escapeHtml(r.cabinet)}</span></div>`).join("")}</div>
+      <div class="sr-foot"><button type="button" class="btn" data-copy>คัดลอกทั้งหมด</button><span class="sr-grow"></span><button type="button" class="btn btn-primary" data-x>ปิด</button></div>`;
+    if (!st.data) return `<form class="sr-pin"><label>PIN รันเลข</label><input type="password" inputmode="numeric" autocomplete="off" data-pin ${st.busy ? "disabled" : ""}>
+      <button class="btn btn-primary" ${st.busy ? "disabled" : ""}>${st.busy ? "กำลังโหลด…" : "ต่อไป"}</button></form>${st.msg ? `<div class="sr-msg">${escapeHtml(st.msg)}</div>` : ""}`;
+    const list = view(), n = chosen().reduce((a, c) => a + c.pick.qty, 0), open = list.filter(c => !c.skip);
+    const dis = st.busy ? "disabled" : "";
+    return `${task.so ? "" : `<div class="sr-job"><label>Job</label><input type="text" data-job value="${escapeHtml(st.job)}" placeholder="SO26110052" ${dis}></div>`}
+      <div class="sr-body">${list.length ? `<div class="sr-row sr-h"><input type="checkbox" data-all ${open.length && open.every(c => c.pick.on) ? "checked" : ""} ${dis}><span>ประเภท</span><span>ตู้</span><span>จำนวน</span><span></span></div>` : `<div class="sr-empty">มีเลขครบทุกตู้แล้ว</div>`}
+      ${list.map(c => `<div class="sr-row${c.skip || !c.pick.on ? " off" : ""}" data-c="${escapeHtml(c.id)}">
+        <input type="checkbox" data-on ${!c.skip && c.pick.on ? "checked" : ""} ${c.skip || st.busy ? "disabled" : ""}>
+        <span class="sr-seg">${SR_PFX.map(p => `<button type="button" data-p="${p}" class="${c.pick.p === p ? "on-" + p : ""}" ${c.skip || st.busy ? "disabled" : ""}>${p}</button>`).join("")}</span>
+        <span class="sr-name">${escapeHtml(c.name)}</span>
+        <input type="number" data-qty min="1" max="200" value="${c.pick.qty}" ${c.skip || st.busy ? "disabled" : ""}>
+        <button type="button" class="sr-skip" data-skip ${dis}>${c.skip ? "นำกลับ" : "ไม่ต้องรัน"}</button></div>`).join("")}</div>
+      ${st.msg ? `<div class="sr-msg">${escapeHtml(st.msg)}</div>` : ""}
+      <div class="sr-foot"><span class="sr-sum">${list.length ? `เลือก ${chosen().length} จาก ${open.length} ตู้` : ""} · ผู้รันเลข: ${escapeHtml(who)}</span><span class="sr-grow"></span>
+        <button type="button" class="btn btn-primary" data-run ${n && st.job && !st.busy ? "" : "disabled"}>${st.busy ? "กำลังทำงาน…" : `รันเลข ${n} ตู้`}</button></div>`;
+  }
+  function draw() {
+    if (!ov.isConnected) return;
+    const old = ov.querySelector(".sr-body"), top = old ? old.scrollTop : 0;
+    ov.innerHTML = `<div class="modal sr-modal" role="dialog" aria-modal="true">
+      <div class="modal-head"><h3>รันเลข <span class="sr-sub">${escapeHtml(task.so || task.title || "")}</span></h3><span class="sr-grow"></span>
+        ${st.data && !st.done ? `<select data-year ${st.busy ? "disabled" : ""}>${[thisYear, thisYear + 1].map(y => `<option value="${y}" ${y === st.year ? "selected" : ""}>ปี ${y}</option>`).join("")}</select>` : ""}
+        <button type="button" class="btn btn-ghost" data-x>✕</button></div>${body()}</div>`;
+    const q = s => ov.querySelector(s);
+    if (q(".sr-body")) q(".sr-body").scrollTop = top;
+    ov.querySelectorAll("[data-x]").forEach(b => b.onclick = close);
+    if (q(".sr-pin")) {
+      q(".sr-pin").onsubmit = e => { e.preventDefault(); const v = q("[data-pin]").value.trim(); if (v && !st.busy) { pin = v; st.msg = ""; load(); } };
+      if (!st.busy) q("[data-pin]").focus();
+    }
+    if (q("[data-year]")) q("[data-year]").onchange = e => { st.year = +e.target.value; };
+    if (q("[data-job]")) q("[data-job]").onchange = e => { st.job = srNormJob(e.target.value); draw(); };
+    if (q("[data-all]")) q("[data-all]").onchange = e => { view().forEach(c => { if (!c.skip) c.pick.on = e.target.checked; }); draw(); };
+    ov.querySelectorAll(".sr-row[data-c]").forEach(row => {
+      const c = view().find(x => x.id === row.dataset.c);
+      row.querySelector("[data-on]").onchange = e => { c.pick.on = e.target.checked; draw(); };
+      row.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { c.pick.p = b.dataset.p; draw(); });
+      const qty = row.querySelector("[data-qty]");
+      qty.oninput = () => {   // ไม่วาดใหม่ระหว่างพิมพ์
+        c.pick.qty = Math.max(0, Math.min(200, parseInt(qty.value, 10) || 0));
+        const n = chosen().reduce((a, x) => a + x.pick.qty, 0), go = q("[data-run]");
+        go.textContent = `รันเลข ${n} ตู้`; go.disabled = !(n && st.job);
+      };
+      row.querySelector("[data-skip]").onclick = () => skip(c, !c.skip);
+    });
+    if (q("[data-run]")) q("[data-run]").onclick = run;
+    if (q("[data-copy]")) q("[data-copy]").onclick = e => {
+      const b = e.target;
+      navigator.clipboard.writeText(st.done.map(r => `AVT ${srSerial(r)}/${r.year}\t${r.cabinet}\t${r.job}`).join("\n"))
+        .then(() => { b.textContent = "คัดลอกแล้ว ✓"; }, () => { b.textContent = "คัดลอกไม่สำเร็จ"; });
+    };
+  }
+  if (pin) load(); else draw();
+}
 setInterval(loadSerialMap, 60000);
 // ★ 2026-10-17 (Supabase egress 83%): remember which cloud version each calendar in this device's cache IS
 //   ({ id: { at: updated_at, h: hash of its JSON } }). On the next open/refresh a calendar whose cloud updated_at and
@@ -10904,7 +11142,7 @@ function openTaskModal(taskId, defaults={}) {
           <div class="stage-flow" data-stages></div>
         </div>
         <div class="field">
-          <label>ตู้ <span class="tm-count" data-sub-count></span> <span class="muted" style="font-weight:400" data-cl-hint></span><span class="sub-idsw" data-idsw hidden><button type="button" data-v="mo">MO</button><button type="button" data-v="serial">Serial</button></span>${canEdit() ? `<button type="button" class="bom-bulk-btn" data-bom-bulk title="อ่านใบสั่งผลิต (PDF รวมหลายใบได้) แล้วใส่รายการอุปกรณ์ให้ทุกตู้ตามเลข MO">${ico("upload")} นำเข้าใบสั่งผลิต${bomIntroBadgeOn() ? `<span class="fat-new">ใหม่</span>` : ""}</button>` : ""}</label>
+          <label>ตู้ <span class="tm-count" data-sub-count></span> <span class="muted" style="font-weight:400" data-cl-hint></span><span class="sub-idsw" data-idsw hidden><button type="button" data-v="mo">MO</button><button type="button" data-v="serial">Serial</button></span><button type="button" class="ser-run" data-serrun hidden>รันเลข</button>${canEdit() ? `<button type="button" class="bom-bulk-btn" data-bom-bulk title="อ่านใบสั่งผลิต (PDF รวมหลายใบได้) แล้วใส่รายการอุปกรณ์ให้ทุกตู้ตามเลข MO">${ico("upload")} นำเข้าใบสั่งผลิต${bomIntroBadgeOn() ? `<span class="fat-new">ใหม่</span>` : ""}</button>` : ""}</label>
           <div class="subtask-list" data-subtasks></div>
           <button class="add-sub-btn" data-act="add-sub">+ เพิ่มตู้</button>
         </div>
@@ -11236,6 +11474,7 @@ function openTaskModal(taskId, defaults={}) {
       idSw._apply = applyIdSw;
       applyIdSw();
     }
+    serialRunButton(modal, task, { show: !!(root && root.activeBoard === "factory") && created && !archView && canEdit(), refresh: renderSubs });
     const subCount = modal.querySelector("[data-sub-count]");
     if (subCount) subCount.textContent = (task.subtasks || []).length ? `(${task.subtasks.length})` : "";
     (task.subtasks||[]).forEach((s, i) => {
