@@ -401,6 +401,10 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .rel-tag { font-size: 10.5px; font-weight: 700; color: #12b76a; background: rgba(18,183,106,.12); padding: 0 6px; border-radius: 4px; }
 .rel-file { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rel-meta { color: var(--text-dim); font-size: 11.5px; }
+.rel-seg { display: inline-flex; }
+.rel-seg button { padding: 4px 10px; font-size: 12px; }
+.rel-dept { font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 4px; background: rgba(123,104,238,.12); color: var(--accent); }
+.rel-dept-structure { background: rgba(247,144,9,.14); color: #b54708; }
 a.rel-open { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; font-weight: 600; }
 a.rel-open:hover { text-decoration: underline; }
 a.rel-open .ico { width: 14px; height: 14px; flex: none; }
@@ -9817,24 +9821,42 @@ async function sha256Hex(blob) {
 const relShort = (sha) => String(sha || "").slice(0, 8).toUpperCase();
 const relErrMsg = (m) => /drawing_releases|relation|schema cache/i.test(m || "") ? "ยังใช้ล็อกแบบไม่ได้ — ให้ admin รัน supabase-slice19-release.sql ก่อน" : "โหลดไม่สำเร็จ: " + m;
 const RELEASE_COLS = "id,avt,rev,sha256,file_name,file_size,note,released_name,released_at,board_id,task_id,comment_id";
-async function loadReleases(avtKey) {   // → rows newest first · { error }
+// ★ 2026-11-29 (owner): one AVT = one Rev sequence, but each drafting department releases its own part (โครงสร้าง Rev.02 →
+//   วงจรไฟฟ้า continues at Rev.03) → a release carries dept ('structure' | 'circuit', supabase-slice19c) and "latest" is per department
+let _relHasDept = true;   // false once the dept column turned out to be missing (slice 19c not run)
+const relCols = () => RELEASE_COLS + (_relHasDept ? ",dept" : "");
+const relNoDeptCol = (m) => /\bdept\b/i.test(m || "");
+async function relSelect(build) {
   const sb = getSupabase(); if (!sb) return { error: "offline" };
-  if (!avtKey) return [];
   try {
-    const { data, error } = await sb.from("drawing_releases").select(RELEASE_COLS).eq("avt_key", avtKey).order("released_at", { ascending: false });
-    if (error) return { error: error.message };
-    return (data || []).slice().sort((a, b) => String(b.released_at).localeCompare(String(a.released_at)));
+    let { data, error } = await build(sb.from("drawing_releases").select(relCols()));
+    if (error && _relHasDept && relNoDeptCol(error.message)) { _relHasDept = false; ({ data, error } = await build(sb.from("drawing_releases").select(relCols()))); }
+    return error ? { error: error.message } : (data || []);
   } catch (e) { return { error: String((e && e.message) || e) }; }
 }
-async function findReleasesBySha(sha) {
-  const sb = getSupabase(); if (!sb) return [];
-  try { const { data } = await sb.from("drawing_releases").select(RELEASE_COLS).eq("sha256", sha).limit(5); return data || []; } catch (_) { return []; }
+async function loadReleases(avtKey) {   // → rows newest first · { error }
+  if (!avtKey) return [];
+  const d = await relSelect(q => q.eq("avt_key", avtKey).order("released_at", { ascending: false }));
+  return d.error ? d : d.slice().sort((a, b) => String(b.released_at).localeCompare(String(a.released_at)));
 }
+async function findReleasesBySha(sha) { const d = await relSelect(q => q.eq("sha256", sha).limit(5)); return d.error ? [] : d; }
+// my drafting role from my department on the drawing calendar ("" = not a drafter → must pick)
+function myRelDept() {
+  const ws = root.boards.drawing; if (!ws) return "";
+  const d = getDeptIn(ws, myDeptIn(ws)); const n = (d && d.name) || "";
+  return CHG_STRUCT_RE.test(n) ? "structure" : CHG_CIRCUIT_RE.test(n) ? "circuit" : "";
+}
+const relDeptName = (k) => WANT_LABEL[k] || "";
 // the "แบบที่สั่งผลิต" section of a job popup. hooks.addComment(c, files) puts the Activity entry in the popup's task copy.
 function buildReleaseSection(box, task, hooks) {
   const body = box.querySelector("[data-rel-body]"), sum = box.querySelector("[data-rel-sum]");
-  let rows = null, loading = false, result = "";
+  let rows = null, loading = false, result = "", relDept = myRelDept();
   const curAvt = () => hooks.avt() || taskAvt(task);
+  const list0 = () => (rows && !rows.error ? rows : []);
+  const latestOf = (k, list) => (list || list0()).find(r => (r.dept || "") === (k || "")) || null;   // rows are newest first
+  const isLatest = (r, list) => latestOf(r.dept, list) === r;
+  const deptChip = (r) => r.dept && relDeptName(r.dept) ? `<span class="rel-dept rel-dept-${escapeHtml(r.dept)}">${escapeHtml(relDeptName(r.dept))}</span>` : "";
+  const groups = (list) => [...new Set((list || list0()).map(r => r.dept || ""))];   // departments present, newest release first
   // ★ 2026-11-29 (owner): open the locked PDF from here — its Drive file lives on the Activity entry the release made (comment_id),
   //   in this job or in the job on the calendar it was released from
   function relFile(r) {
@@ -9848,8 +9870,8 @@ function buildReleaseSection(box, task, hooks) {
     if (f && f.id) return `<a class="rel-file rel-open" href="${escapeHtml(driveViewUrl(f.id))}" target="_blank" rel="noopener" data-rel-open="${escapeHtml(f.id)}" data-name="${escapeHtml(f.name || r.file_name || "")}" title="เปิดไฟล์">${ico("file-text")} ${nm}</a>`;
     return `<span class="rel-file" title="${escapeHtml(r.file_name || "")}">${nm}${f && f.up === "pending" ? ` <span class="rel-meta">· กำลังอัปโหลด…</span>` : f && f.up === "failed" ? ` <span class="rel-meta">· อัปโหลดไม่สำเร็จ</span>` : ""}</span>`;
   };
-  const relRow = (r, i) => `<div class="rel-row${i === 0 ? " rel-latest" : ""}">
-      <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>${i === 0 ? `<span class="rel-tag">ล่าสุด</span>` : ""}
+  const relRow = (r, i) => `<div class="rel-row${isLatest(r) ? " rel-latest" : ""}">
+      <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>${deptChip(r)}${isLatest(r) ? `<span class="rel-tag">ล่าสุด</span>` : ""}
       ${relFileHtml(r)}
       <span class="rel-meta">${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))} · #${relShort(r.sha256)}</span>
       ${isAdmin() ? `<button type="button" class="rel-del" data-rel-del="${i}" title="ลบการล็อกแบบนี้ (admin)">✕</button>` : ""}
@@ -9866,11 +9888,12 @@ function buildReleaseSection(box, task, hooks) {
   }
   function paint() {
     const avt = curAvt();
-    sum.textContent = rows && !rows.error && rows.length ? `Rev.${rows[0].rev} · ${formatDateTH(String(rows[0].released_at).slice(0, 10))}` : "";
+    sum.textContent = groups().map(k => { const r = latestOf(k); return `${relDeptName(k) ? relDeptName(k) + " " : ""}Rev.${r.rev}`; }).join(" · ");
     if (!avt) { body.innerHTML = `<div class="rel-empty">ใส่เลข AVT ของงานก่อน</div>`; return; }
     body.innerHTML = `
       <div class="rel-btns">
-        ${hooks.canRelease() ? `<button type="button" class="btn btn-sm btn-primary" data-rel-do>${ico("check-square")} Release สั่งผลิต</button>` : ""}
+        ${hooks.canRelease() ? `<span class="dr-seg rel-seg" data-rel-dept>${["structure", "circuit"].map(k => `<button type="button" data-k="${k}"${relDept === k ? ' class="active"' : ""}>${relDeptName(k)}</button>`).join("")}</span>
+        <button type="button" class="btn btn-sm btn-primary" data-rel-do>${ico("check-square")} Release สั่งผลิต</button>` : ""}
         <button type="button" class="btn btn-sm" data-rel-check>${ico("search")} ตรวจไฟล์</button>
         <input type="file" accept="application/pdf,.pdf" data-rel-file hidden>
       </div>
@@ -9881,7 +9904,8 @@ function buildReleaseSection(box, task, hooks) {
     let mode = "check";
     const pick = (m) => { mode = m; inp.click(); };
     const doBtn = body.querySelector("[data-rel-do]");
-    if (doBtn) doBtn.addEventListener("click", () => pick("release"));
+    if (doBtn) doBtn.addEventListener("click", () => { if (!relDept) return toast("เลือกก่อนว่าเป็นแบบของแผนกไหน"); pick("release"); });
+    body.querySelectorAll("[data-rel-dept] button").forEach(b => b.addEventListener("click", () => { relDept = b.dataset.k; paint(); }));
     body.querySelector("[data-rel-check]").addEventListener("click", () => pick("check"));
     body.querySelectorAll("[data-rel-del]").forEach(b => b.addEventListener("click", () => { const r = rows && rows[+b.dataset.relDel]; if (r) doDelete(r); }));
     body.querySelectorAll("[data-rel-open]").forEach(a => a.addEventListener("click", (ev) => {
@@ -9908,20 +9932,25 @@ function buildReleaseSection(box, task, hooks) {
     if (dup) { rows = list; result = ""; paint(); return toast(`ไฟล์นี้ล็อกไว้แล้ว — Rev.${dup.rev}`); }
     const open = openChangesFor({ avt, so: task.so });
     if (open.length && !(await confirmDialog({ title: "ยังมีคำขอแก้แบบค้าง", message: open.map(openChangeLabel).join(" · ") + " — ล็อกแบบนี้สั่งผลิตเลยไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
-    const rev = await promptDialog({ title: "Release สั่งผลิต", message: `${file.name} · ${fmtBytes(file.size)}`, placeholder: "Rev. เช่น C", confirmText: "ล็อกแบบ" });
+    const dn = relDeptName(relDept);
+    const last = list[0];   // newest release of this AVT (any department) — the Rev sequence is shared
+    const rev = await promptDialog({ title: `Release สั่งผลิต — แบบ${dn}`, message: `${file.name} · ${fmtBytes(file.size)}${last ? ` · Rev ล่าสุดของงานนี้: ${last.rev}${relDeptName(last.dept) ? " (" + relDeptName(last.dept) + ")" : ""}` : ""}`, placeholder: "Rev. เช่น 03", confirmText: "ล็อกแบบ" });
     if (rev === null) return;
     const rv = String(rev).trim().replace(/^rev\.?\s*/i, "");
     if (!rv) return toast("ใส่ Rev. ก่อน");
+    if (list.some(r => String(r.rev).toLowerCase() === rv.toLowerCase()) && !(await confirmDialog({ title: `Rev.${rv} ถูกใช้แล้ว`, message: "งานนี้มีการล็อก Rev นี้ไว้แล้ว — ล็อกซ้ำ Rev เดิมไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
     const cid = uid("cm");
     const sb = getSupabase();
-    const { error } = await sb.from("drawing_releases").insert({ avt, avt_key: chgKey(avt), so: (task.so || "").trim() || null, project: task.title || null,
-      board_id: root.activeBoard, task_id: task.id, rev: rv, sha256: sha, file_name: file.name, file_size: file.size, comment_id: cid, released_name: currentUser() });
+    const payload = { avt, avt_key: chgKey(avt), so: (task.so || "").trim() || null, project: task.title || null,
+      board_id: root.activeBoard, task_id: task.id, rev: rv, sha256: sha, file_name: file.name, file_size: file.size, comment_id: cid, released_name: currentUser(), dept: relDept };
+    let { error } = await sb.from("drawing_releases").insert(payload);
+    if (error && relNoDeptCol(error.message)) { _relHasDept = false; delete payload.dept; ({ error } = await sb.from("drawing_releases").insert(payload)); if (!error) toast("ล็อกแล้ว แต่ยังแยกแผนกไม่ได้ — ให้ admin รัน supabase-slice19c-release-dept.sql"); }
     if (error) return toast(relErrMsg(error.message));
     const files = driveConfigured() ? pendingEntries([{ isImage: false, name: file.name, mime: file.type || "application/pdf", file }], taskFolderName(task)) : [];
     hooks.addComment({ id: cid, author: currentUser(), ...(currentProfile ? { authorId: currentProfile.id } : {}),
-      text: `🔒 Release สั่งผลิต Rev.${rv} · ${file.name} · #${relShort(sha)}`, photo: null, ...(files.length ? { files } : {}), at: Date.now() }, files);
-    result = `<div class="rel-res ok">${ico("check-circle")} ล็อกแบบ Rev.${escapeHtml(rv)} แล้ว</div>`;
-    toast(`ล็อกแบบ Rev.${rv} สั่งผลิตแล้ว${files.length ? "" : " (ไม่ได้เก็บไฟล์ — ยังไม่ได้ตั้ง Google Drive)"}`);
+      text: `🔒 Release สั่งผลิต แบบ${dn} Rev.${rv} · ${file.name} · #${relShort(sha)}`, photo: null, ...(files.length ? { files } : {}), at: Date.now() }, files);
+    result = `<div class="rel-res ok">${ico("check-circle")} ล็อกแบบ${escapeHtml(dn)} Rev.${escapeHtml(rv)} แล้ว</div>`;
+    toast(`ล็อกแบบ${dn} Rev.${rv} สั่งผลิตแล้ว${files.length ? "" : " (ไม่ได้เก็บไฟล์ — ยังไม่ได้ตั้ง Google Drive)"}`);
     reload();
   }
   async function doCheck(file) {
@@ -9930,15 +9959,17 @@ function buildReleaseSection(box, task, hooks) {
     const list = avt ? await loadReleases(chgKey(avt)) : [];
     if (list.error) return toast(relErrMsg(list.error));
     rows = list;
-    const hit = list.find(r => r.sha256 === sha), latest = list[0];
+    const hit = list.find(r => r.sha256 === sha);
     const when = (r) => `${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))}`;
-    if (hit && hit === latest) result = `<div class="rel-res ok">${ico("check-circle")} ตรงกับแบบที่ล็อกไว้ — Rev.${escapeHtml(hit.rev)} ฉบับล่าสุด <span>${when(hit)}</span></div>`;
-    else if (hit) result = `<div class="rel-res warn">${ico("alert")} ตรงกับ Rev.${escapeHtml(hit.rev)} แต่ไม่ใช่ฉบับล่าสุด — ล่าสุดคือ Rev.${escapeHtml(latest.rev)} <span>${when(latest)}</span></div>`;
+    const dl = (k) => relDeptName(k) ? `แบบ${relDeptName(k)} ` : "";
+    const latestAll = groups(list).map(k => { const r = latestOf(k, list); return `${dl(k)}Rev.${escapeHtml(r.rev)}`; }).join(" · ");
+    if (hit && isLatest(hit, list)) result = `<div class="rel-res ok">${ico("check-circle")} ตรงกับ${dl(hit.dept)}Rev.${escapeHtml(hit.rev)} — ฉบับล่าสุด${relDeptName(hit.dept) ? "ของแผนก" + escapeHtml(relDeptName(hit.dept)) : ""} <span>${when(hit)}</span></div>`;
+    else if (hit) { const L = latestOf(hit.dept, list); result = `<div class="rel-res warn">${ico("alert")} ตรงกับ${dl(hit.dept)}Rev.${escapeHtml(hit.rev)} แต่ไม่ใช่ฉบับล่าสุด — ล่าสุดคือ Rev.${escapeHtml(L.rev)} <span>${when(L)}</span></div>`; }
     else {
       const other = (await findReleasesBySha(sha)).filter(r => chgKey(r.avt) !== chgKey(avt));
       result = other.length
         ? `<div class="rel-res warn">${ico("alert")} ไฟล์นี้เป็นแบบของงานอื่น — ${escapeHtml(other[0].avt)} Rev.${escapeHtml(other[0].rev)}</div>`
-        : `<div class="rel-res bad">${ico("x-circle")} ไม่ตรงกับแบบที่ล็อกไว้${latest ? ` — ฉบับล่าสุดคือ Rev.${escapeHtml(latest.rev)} <span>${when(latest)}</span>` : " — งานนี้ยังไม่เคยล็อกแบบ"}</div>`;
+        : `<div class="rel-res bad">${ico("x-circle")} ไม่ตรงกับแบบที่ล็อกไว้${list.length ? ` — ล่าสุดคือ ${latestAll}` : " — งานนี้ยังไม่เคยล็อกแบบ"}</div>`;
     }
     result = result.replace(/<\/div>$/, ` <span class="rel-fname">${escapeHtml(file.name)}</span></div>`);
     paint();
