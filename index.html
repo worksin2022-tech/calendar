@@ -401,6 +401,8 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .rel-tag { font-size: 10.5px; font-weight: 700; color: #12b76a; background: rgba(18,183,106,.12); padding: 0 6px; border-radius: 4px; }
 .rel-file { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rel-meta { color: var(--text-dim); font-size: 11.5px; }
+.rel-del { margin-left: auto; border: none; background: none; color: var(--text-faint); cursor: pointer; font-size: 12px; padding: 2px 6px; border-radius: 4px; }
+.rel-del:hover { color: var(--danger); background: rgba(217,45,32,.08); }
 .rel-empty { padding: 8px 10px; font-size: 12.5px; color: var(--text-dim); }
 .rel-res { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; }
 .rel-res span { font-weight: 500; color: var(--text-dim); }
@@ -9834,7 +9836,18 @@ function buildReleaseSection(box, task, hooks) {
       <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>${i === 0 ? `<span class="rel-tag">ล่าสุด</span>` : ""}
       <span class="rel-file" title="${escapeHtml(r.file_name || "")}">${escapeHtml(r.file_name || "—")}</span>
       <span class="rel-meta">${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))} · #${relShort(r.sha256)}</span>
+      ${isAdmin() ? `<button type="button" class="rel-del" data-rel-del="${i}" title="ลบการล็อกแบบนี้ (admin)">✕</button>` : ""}
     </div>`;
+  // ★ 2026-11-29 (owner): admins can delete a release (test rows / mistakes) — supabase-slice19b; logged in Activity
+  async function doDelete(r) {
+    if (!(await confirmDialog({ title: `ลบการล็อกแบบ Rev.${r.rev}?`, message: `${r.file_name || ""} — ลบแล้วกู้คืนไม่ได้ (ไฟล์ใน Activity ยังอยู่)`, confirmText: "ลบ" }))) return;
+    const { data, error } = await getSupabase().from("drawing_releases").delete().eq("id", r.id).select("id");
+    if (error) return toast("ลบไม่สำเร็จ: " + error.message);
+    if (!data || !data.length) return toast("ลบไม่ได้ — ให้ admin รัน supabase-slice19b-release-delete.sql ก่อน");
+    hooks.addComment({ id: uid("ac"), type: "system", author: currentUser(), text: `🗑 ลบการล็อกแบบ Rev.${r.rev} · ${r.file_name || ""} · #${relShort(r.sha256)}`, at: Date.now() }, []);
+    result = ""; toast(`ลบการล็อกแบบ Rev.${r.rev} แล้ว`);
+    reload();
+  }
   function paint() {
     const avt = curAvt();
     sum.textContent = rows && !rows.error && rows.length ? `Rev.${rows[0].rev} · ${formatDateTH(String(rows[0].released_at).slice(0, 10))}` : "";
@@ -9854,6 +9867,7 @@ function buildReleaseSection(box, task, hooks) {
     const doBtn = body.querySelector("[data-rel-do]");
     if (doBtn) doBtn.addEventListener("click", () => pick("release"));
     body.querySelector("[data-rel-check]").addEventListener("click", () => pick("check"));
+    body.querySelectorAll("[data-rel-del]").forEach(b => b.addEventListener("click", () => { const r = rows && rows[+b.dataset.relDel]; if (r) doDelete(r); }));
     inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) (mode === "release" ? doRelease : doCheck)(f); });
   }
   async function reload() {
