@@ -391,6 +391,23 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .chg-rep-na { color: var(--text-dim); font-weight: 600; }
 .chg-rep-wait { color: var(--danger); font-weight: 600; }
 .chg-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.rel-body { padding: 8px 0 2px; display: flex; flex-direction: column; gap: 8px; }
+.rel-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.rel-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.rel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; font-size: 12.5px; border-top: 1px solid var(--border); }
+.rel-row:first-child { border-top: none; }
+.rel-latest { background: rgba(18,183,106,.07); }
+.rel-rev { font-weight: 700; }
+.rel-tag { font-size: 10.5px; font-weight: 700; color: #12b76a; background: rgba(18,183,106,.12); padding: 0 6px; border-radius: 4px; }
+.rel-file { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-meta { color: var(--text-dim); font-size: 11.5px; }
+.rel-empty { padding: 8px 10px; font-size: 12.5px; color: var(--text-dim); }
+.rel-res { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.rel-res span { font-weight: 500; color: var(--text-dim); }
+.rel-res.ok { background: rgba(18,183,106,.10); color: #0e9f5c; }
+.rel-res.warn { background: rgba(247,144,9,.12); color: #b54708; }
+.rel-res.bad { background: rgba(217,45,32,.10); color: var(--danger); }
+.tm-more.rel-drop { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 6px; }
 .chip-so { flex: 0 1 auto; min-width: 0; max-width: 100%; height: 15px; line-height: 15px; padding: 0 5px; border-radius:4px; background:rgba(16,24,40,.07); color:var(--text-dim); font-size: 10px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-so { flex: 0 1 auto; min-width: 0; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; height: 18px; line-height: 18px; border-radius:4px; background:var(--b-eef0f3, #eef0f3); color:var(--text-dim); font-size: 10.5px; font-weight: 600; }
 /* ★ 2026-10-11 workflow bar at the top of the project popup */
@@ -9783,6 +9800,124 @@ function chgBannerHtml(t) {
     `<div>${escapeHtml(openChangeLabel(r))}${r.detail ? ` <span>— ${escapeHtml(String(r.detail).split("\n")[0].slice(0, 120))}</span>` : ""}</div>`).join("")}</div></div>`;
 }
 
+/* ---------- ★ 2026-11-29 ล็อกแบบตอนสั่งผลิต (Release · supabase-slice19-release.sql) ----------
+   ปัญหาเจ้าของ: PDF ใน Beecy (ไฟล์ที่ส่งผลิต) ลบ/แทนที่ได้ → แบบที่ผลิตไม่ตรงแบบล่าสุด. ตอนสั่งผลิตกด "Release สั่งผลิต" ในหน้าต่างงาน
+   แนบ PDF ไฟล์เดียวกับที่อัปขึ้น Beecy → เก็บลายนิ้วมือ SHA-256 + Rev + ใคร/เมื่อไหร่ ในตาราง drawing_releases (เพิ่ม/อ่านได้, แก้/ลบจากแอปไม่ได้)
+   + ไฟล์ขึ้น Google Drive เป็นรายการใน Activity. "ตรวจไฟล์" = เลือก/ลากไฟล์มาเทียบ → ตรงฉบับล่าสุด / ตรงฉบับเก่า / ไม่ตรงที่ล็อกไว้.
+   จับคู่งานด้วย AVT (chgKey) — งานเดียวกันในทุกปฏิทินเห็นรายการเดียวกัน. มีคำขอแก้แบบค้าง → เตือนก่อนล็อก (ไม่บล็อก). */
+async function sha256Hex(blob) {
+  const h = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+const relShort = (sha) => String(sha || "").slice(0, 8).toUpperCase();
+const relErrMsg = (m) => /drawing_releases|relation|schema cache/i.test(m || "") ? "ยังใช้ล็อกแบบไม่ได้ — ให้ admin รัน supabase-slice19-release.sql ก่อน" : "โหลดไม่สำเร็จ: " + m;
+const RELEASE_COLS = "id,avt,rev,sha256,file_name,file_size,note,released_name,released_at,board_id,task_id,comment_id";
+async function loadReleases(avtKey) {   // → rows newest first · { error }
+  const sb = getSupabase(); if (!sb) return { error: "offline" };
+  if (!avtKey) return [];
+  try {
+    const { data, error } = await sb.from("drawing_releases").select(RELEASE_COLS).eq("avt_key", avtKey).order("released_at", { ascending: false });
+    if (error) return { error: error.message };
+    return (data || []).slice().sort((a, b) => String(b.released_at).localeCompare(String(a.released_at)));
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+}
+async function findReleasesBySha(sha) {
+  const sb = getSupabase(); if (!sb) return [];
+  try { const { data } = await sb.from("drawing_releases").select(RELEASE_COLS).eq("sha256", sha).limit(5); return data || []; } catch (_) { return []; }
+}
+// the "แบบที่สั่งผลิต" section of a job popup. hooks.addComment(c, files) puts the Activity entry in the popup's task copy.
+function buildReleaseSection(box, task, hooks) {
+  const body = box.querySelector("[data-rel-body]"), sum = box.querySelector("[data-rel-sum]");
+  let rows = null, loading = false, result = "";
+  const curAvt = () => hooks.avt() || taskAvt(task);
+  const relRow = (r, i) => `<div class="rel-row${i === 0 ? " rel-latest" : ""}">
+      <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>${i === 0 ? `<span class="rel-tag">ล่าสุด</span>` : ""}
+      <span class="rel-file" title="${escapeHtml(r.file_name || "")}">${escapeHtml(r.file_name || "—")}</span>
+      <span class="rel-meta">${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))} · #${relShort(r.sha256)}</span>
+    </div>`;
+  function paint() {
+    const avt = curAvt();
+    sum.textContent = rows && !rows.error && rows.length ? `Rev.${rows[0].rev} · ${formatDateTH(String(rows[0].released_at).slice(0, 10))}` : "";
+    if (!avt) { body.innerHTML = `<div class="rel-empty">ใส่เลข AVT ของงานก่อน</div>`; return; }
+    body.innerHTML = `
+      <div class="rel-btns">
+        ${hooks.canRelease() ? `<button type="button" class="btn btn-sm btn-primary" data-rel-do>${ico("check-square")} Release สั่งผลิต</button>` : ""}
+        <button type="button" class="btn btn-sm" data-rel-check>${ico("search")} ตรวจไฟล์</button>
+        <input type="file" accept="application/pdf,.pdf" data-rel-file hidden>
+      </div>
+      ${result}
+      <div class="rel-list">${loading ? `<div class="rel-empty">กำลังโหลด…</div>` : rows && rows.error ? `<div class="rel-empty">${escapeHtml(relErrMsg(rows.error))}</div>`
+        : rows && rows.length ? rows.map(relRow).join("") : `<div class="rel-empty">ยังไม่เคยล็อกแบบ</div>`}</div>`;
+    const inp = body.querySelector("[data-rel-file]");
+    let mode = "check";
+    const pick = (m) => { mode = m; inp.click(); };
+    const doBtn = body.querySelector("[data-rel-do]");
+    if (doBtn) doBtn.addEventListener("click", () => pick("release"));
+    body.querySelector("[data-rel-check]").addEventListener("click", () => pick("check"));
+    inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) (mode === "release" ? doRelease : doCheck)(f); });
+  }
+  async function reload() {
+    const avt = curAvt(); if (!avt) { rows = []; paint(); return; }
+    loading = true; paint();
+    rows = await loadReleases(chgKey(avt));
+    loading = false; paint();
+  }
+  const isPdf = (f) => /\.pdf$/i.test(f.name || "") || f.type === "application/pdf";
+  async function doRelease(file) {
+    const avt = curAvt();
+    if (!avt) return toast("ใส่เลข AVT ของงานก่อน");
+    if (!isPdf(file)) return toast("เลือกไฟล์ PDF");
+    const sha = await sha256Hex(file);
+    const list = await loadReleases(chgKey(avt));
+    if (list.error) return toast(relErrMsg(list.error));
+    const dup = list.find(r => r.sha256 === sha);
+    if (dup) { rows = list; result = ""; paint(); return toast(`ไฟล์นี้ล็อกไว้แล้ว — Rev.${dup.rev}`); }
+    const open = openChangesFor({ avt, so: task.so });
+    if (open.length && !(await confirmDialog({ title: "ยังมีคำขอแก้แบบค้าง", message: open.map(openChangeLabel).join(" · ") + " — ล็อกแบบนี้สั่งผลิตเลยไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
+    const rev = await promptDialog({ title: "Release สั่งผลิต", message: `${file.name} · ${fmtBytes(file.size)}`, placeholder: "Rev. เช่น C", confirmText: "ล็อกแบบ" });
+    if (rev === null) return;
+    const rv = String(rev).trim().replace(/^rev\.?\s*/i, "");
+    if (!rv) return toast("ใส่ Rev. ก่อน");
+    const cid = uid("cm");
+    const sb = getSupabase();
+    const { error } = await sb.from("drawing_releases").insert({ avt, avt_key: chgKey(avt), so: (task.so || "").trim() || null, project: task.title || null,
+      board_id: root.activeBoard, task_id: task.id, rev: rv, sha256: sha, file_name: file.name, file_size: file.size, comment_id: cid, released_name: currentUser() });
+    if (error) return toast(relErrMsg(error.message));
+    const files = driveConfigured() ? pendingEntries([{ isImage: false, name: file.name, mime: file.type || "application/pdf", file }], taskFolderName(task)) : [];
+    hooks.addComment({ id: cid, author: currentUser(), ...(currentProfile ? { authorId: currentProfile.id } : {}),
+      text: `🔒 Release สั่งผลิต Rev.${rv} · ${file.name} · #${relShort(sha)}`, photo: null, ...(files.length ? { files } : {}), at: Date.now() }, files);
+    result = `<div class="rel-res ok">${ico("check-circle")} ล็อกแบบ Rev.${escapeHtml(rv)} แล้ว</div>`;
+    toast(`ล็อกแบบ Rev.${rv} สั่งผลิตแล้ว${files.length ? "" : " (ไม่ได้เก็บไฟล์ — ยังไม่ได้ตั้ง Google Drive)"}`);
+    reload();
+  }
+  async function doCheck(file) {
+    if (!isPdf(file)) return toast("เลือกไฟล์ PDF");
+    const sha = await sha256Hex(file), avt = curAvt();
+    const list = avt ? await loadReleases(chgKey(avt)) : [];
+    if (list.error) return toast(relErrMsg(list.error));
+    rows = list;
+    const hit = list.find(r => r.sha256 === sha), latest = list[0];
+    const when = (r) => `${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))}`;
+    if (hit && hit === latest) result = `<div class="rel-res ok">${ico("check-circle")} ตรงกับแบบที่ล็อกไว้ — Rev.${escapeHtml(hit.rev)} ฉบับล่าสุด <span>${when(hit)}</span></div>`;
+    else if (hit) result = `<div class="rel-res warn">${ico("alert")} ตรงกับ Rev.${escapeHtml(hit.rev)} แต่ไม่ใช่ฉบับล่าสุด — ล่าสุดคือ Rev.${escapeHtml(latest.rev)} <span>${when(latest)}</span></div>`;
+    else {
+      const other = (await findReleasesBySha(sha)).filter(r => chgKey(r.avt) !== chgKey(avt));
+      result = other.length
+        ? `<div class="rel-res warn">${ico("alert")} ไฟล์นี้เป็นแบบของงานอื่น — ${escapeHtml(other[0].avt)} Rev.${escapeHtml(other[0].rev)}</div>`
+        : `<div class="rel-res bad">${ico("x-circle")} ไม่ตรงกับแบบที่ล็อกไว้${latest ? ` — ฉบับล่าสุดคือ Rev.${escapeHtml(latest.rev)} <span>${when(latest)}</span>` : " — งานนี้ยังไม่เคยล็อกแบบ"}</div>`;
+    }
+    result = result.replace(/<\/div>$/, ` <span class="rel-fname">${escapeHtml(file.name)}</span></div>`);
+    paint();
+  }
+  // drop a PDF on the section = ตรวจไฟล์
+  box.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("rel-drop"); } });
+  box.addEventListener("dragleave", () => box.classList.remove("rel-drop"));
+  box.addEventListener("drop", e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; box.classList.remove("rel-drop"); if (!f) return; e.preventDefault(); box.open = true; doCheck(f); });
+  box.addEventListener("toggle", () => { if (box.open && rows === null) reload(); });
+  paint();
+  return { reload };
+}
+
 /* ---------- Import requests submitted through the public online form (Supabase) ----------
    The public form (request.html) writes rows to Supabase table drawing_requests with status='pending'.
    This app has no login yet, so importing is a manual, reviewable step: fetch pending rows, show them
@@ -11393,6 +11528,10 @@ function openTaskModal(taskId, defaults={}) {
           <div class="subtask-list" data-subtasks></div>
           <button class="add-sub-btn" data-act="add-sub">+ เพิ่มตู้</button>
         </div>
+        ${isNew || archView || isServiceBoard() ? "" : `<details class="tm-more" data-rel>
+          <summary>${ico("check-square")} <span>แบบที่สั่งผลิต</span><span class="tm-proj-sum" data-rel-sum></span></summary>
+          <div class="rel-body" data-rel-body></div>
+        </details>`}
         <details class="tm-more" data-proj>
           <summary>${ico("building")} <span>ข้อมูลโครงการ</span><span class="tm-proj-sum" data-proj-sum></span></summary>
           <div class="tm-proj-grid">
@@ -11537,6 +11676,18 @@ function openTaskModal(taskId, defaults={}) {
   // fit once it's visible (it sits in a collapsible section)
   modal.querySelector("[data-more]")?.addEventListener("toggle", () => requestAnimationFrame(fitDesc));
   requestAnimationFrame(fitDesc);
+
+  // ★ 2026-11-29 แบบที่สั่งผลิต (ล็อกแบบ) — the PDF goes into this popup's task copy like a composer comment
+  const relBox = modal.querySelector("[data-rel]");
+  if (relBox) buildReleaseSection(relBox, task, {
+    avt: () => { const el = modal.querySelector('[data-f="avt"]'); return el ? el.value.trim() : ""; },
+    canRelease: () => canEdit(),
+    addComment: (c, files) => {
+      task.comments.push(c);
+      if (files.length) queueUpload(files, task);
+      persistComments(); renderFeed();
+    },
+  });
 
   // custom dd/mm/yyyy date fields
   const startField = createDateField({ value: task.startDate, allowClear: true, extraClass: "tm-date",
