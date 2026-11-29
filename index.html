@@ -6860,9 +6860,28 @@ function serialJobsSnapshot(board) {
     return ds.sort()[0] || "";
   };
   const npDue = t => deptDue(t, np) || deptDue(t, qc);   // ★ Nameplate ไม่มีวัน → ใช้วันของ QC แทน (เจ้าของ: กันงานหลุด)
+  // ★ "เสร็จแล้ว" ในหน้า Serial = แผนก Nameplate เสร็จ (เจ้าของสั่ง 2026-11-29): นับของ PMO ก่อน ไม่มีใช้เช็คลิสต์ ไม่มีทั้งคู่ใช้ติ๊กเสร็จของแผนก
+  //   สถานะงานเสร็จ = ทุกแผนกเสร็จ (กฎเดียวกับ isDeptComplete); งานที่ไม่มีแผนก Nameplate ไม่นับว่าเสร็จจนกว่าสถานะงานจะเสร็จ
+  const npDone = t => {
+    if (isStatusDone(getStatusIn(board, t.statusId))) return true;
+    if (!np) return false;
+    const pd = (pmoCfg(board).deptMap || {})[np.id];
+    let done = 0, total = 0;
+    (t.subtasks || []).forEach(c => {
+      const pp = pd && c.ext && c.ext.pmoDeptProg;
+      let a = null;
+      if (pp) Object.keys(pp).forEach(k => { const v = pp[k]; if (pmoKeyMatch(k, pd) && Array.isArray(v)) { a = a || [0, 0]; a[0] += +v[0] || 0; a[1] += +v[1] || 0; } });
+      if (a && a[1] > 0) { done += Math.min(a[0], a[1]); total += a[1]; return; }
+      const items = (c.checklist || []).filter(i => i.deptId === np.id);
+      done += items.filter(i => i.done).length; total += items.length;
+    });
+    if (total > 0) return done === total;
+    const stg = (t.deptStages || []).find(st => st.deptId === np.id);
+    return !!(stg && stg.done);
+  };
   return (board.tasks || []).map(t => ({
     id: String(t.id), so: String(t.so || "").trim(), title: String(t.title || "").trim(),
-    due: npDue(t) || t.date || "", start: t.startDate || "", done: isStatusDone(getStatusIn(board, t.statusId)) ? 1 : 0, hold: isStatusHold(getStatusIn(board, t.statusId)) ? 1 : 0,   // ★ ให้หน้า Serial เรียงงานที่ควรขอเลขก่อน
+    due: npDue(t) || t.date || "", start: t.startDate || "", done: npDone(t) ? 1 : 0, hold: isStatusHold(getStatusIn(board, t.statusId)) ? 1 : 0,   // ★ ให้หน้า Serial เรียงงานที่ควรขอเลขก่อน
     cabs: (t.subtasks || []).map(c => ({ id: String(c.id), name: String(c.text || "").trim(), qc: qcDone(c) }))
   }));
 }
