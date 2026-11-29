@@ -401,6 +401,9 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .rel-tag { font-size: 10.5px; font-weight: 700; color: #12b76a; background: rgba(18,183,106,.12); padding: 0 6px; border-radius: 4px; }
 .rel-file { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rel-meta { color: var(--text-dim); font-size: 11.5px; }
+a.rel-open { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; font-weight: 600; }
+a.rel-open:hover { text-decoration: underline; }
+a.rel-open .ico { width: 14px; height: 14px; flex: none; }
 .rel-del { margin-left: auto; border: none; background: none; color: var(--text-faint); cursor: pointer; font-size: 12px; padding: 2px 6px; border-radius: 4px; }
 .rel-del:hover { color: var(--danger); background: rgba(217,45,32,.08); }
 .rel-empty { padding: 8px 10px; font-size: 12.5px; color: var(--text-dim); }
@@ -9832,9 +9835,22 @@ function buildReleaseSection(box, task, hooks) {
   const body = box.querySelector("[data-rel-body]"), sum = box.querySelector("[data-rel-sum]");
   let rows = null, loading = false, result = "";
   const curAvt = () => hooks.avt() || taskAvt(task);
+  // ★ 2026-11-29 (owner): open the locked PDF from here — its Drive file lives on the Activity entry the release made (comment_id),
+  //   in this job or in the job on the calendar it was released from
+  function relFile(r) {
+    const find = (t) => t && (t.comments || []).find(c => c.id === r.comment_id);
+    const ws = r.board_id && root.boards[r.board_id];
+    const c = find(task) || (ws && find((ws.tasks || []).find(t => t.id === r.task_id)));
+    return c && Array.isArray(c.files) ? c.files[0] || null : null;
+  }
+  const relFileHtml = (r) => {
+    const f = relFile(r), nm = escapeHtml(r.file_name || "—");
+    if (f && f.id) return `<a class="rel-file rel-open" href="${escapeHtml(driveViewUrl(f.id))}" target="_blank" rel="noopener" data-rel-open="${escapeHtml(f.id)}" data-name="${escapeHtml(f.name || r.file_name || "")}" title="เปิดไฟล์">${ico("file-text")} ${nm}</a>`;
+    return `<span class="rel-file" title="${escapeHtml(r.file_name || "")}">${nm}${f && f.up === "pending" ? ` <span class="rel-meta">· กำลังอัปโหลด…</span>` : f && f.up === "failed" ? ` <span class="rel-meta">· อัปโหลดไม่สำเร็จ</span>` : ""}</span>`;
+  };
   const relRow = (r, i) => `<div class="rel-row${i === 0 ? " rel-latest" : ""}">
       <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>${i === 0 ? `<span class="rel-tag">ล่าสุด</span>` : ""}
-      <span class="rel-file" title="${escapeHtml(r.file_name || "")}">${escapeHtml(r.file_name || "—")}</span>
+      ${relFileHtml(r)}
       <span class="rel-meta">${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))} · #${relShort(r.sha256)}</span>
       ${isAdmin() ? `<button type="button" class="rel-del" data-rel-del="${i}" title="ลบการล็อกแบบนี้ (admin)">✕</button>` : ""}
     </div>`;
@@ -9868,6 +9884,10 @@ function buildReleaseSection(box, task, hooks) {
     if (doBtn) doBtn.addEventListener("click", () => pick("release"));
     body.querySelector("[data-rel-check]").addEventListener("click", () => pick("check"));
     body.querySelectorAll("[data-rel-del]").forEach(b => b.addEventListener("click", () => { const r = rows && rows[+b.dataset.relDel]; if (r) doDelete(r); }));
+    body.querySelectorAll("[data-rel-open]").forEach(a => a.addEventListener("click", (ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;   // modifier-click = Drive in a new tab, like the Activity
+      ev.preventDefault(); openFileViewer({ id: a.dataset.relOpen, name: a.dataset.name });
+    }));
     inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) (mode === "release" ? doRelease : doCheck)(f); });
   }
   async function reload() {
@@ -9928,6 +9948,9 @@ function buildReleaseSection(box, task, hooks) {
   box.addEventListener("dragleave", () => box.classList.remove("rel-drop"));
   box.addEventListener("drop", e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; box.classList.remove("rel-drop"); if (!f) return; e.preventDefault(); box.open = true; doCheck(f); });
   box.addEventListener("toggle", () => { if (box.open && rows === null) reload(); });
+  // the PDF just finished uploading → its name becomes a link (listener goes away with the popup)
+  const onAtt = () => { if (!box.isConnected) { document.removeEventListener("attach-updated", onAtt); return; } if (rows && !rows.error) paint(); };
+  document.addEventListener("attach-updated", onAtt);
   paint();
   return { reload };
 }
