@@ -401,6 +401,26 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .rel-tag { font-size: 10.5px; font-weight: 700; color: #12b76a; background: rgba(18,183,106,.12); padding: 0 6px; border-radius: 4px; }
 .rel-file { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rel-meta { color: var(--text-dim); font-size: 11.5px; }
+.rel-grp + .rel-grp { border-top: 1px solid var(--border); }
+.rel-grp .rel-row { border-top: none; }
+.rel-sheet { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.rel-acts { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.rel-hbtn { border: 1px solid var(--border); background: none; border-radius: 6px; padding: 1px 8px; font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
+.rel-hbtn.on, .rel-hbtn:hover { color: var(--accent); border-color: var(--accent); }
+.rel-hist { background: var(--bg); border-top: 1px dashed var(--border); }
+.rel-old { padding-left: 22px; opacity: .85; }
+.rel-latest { background: transparent; }
+.rel-checks { display: flex; flex-direction: column; gap: 4px; }
+.rel-checks .rel-res { padding: 6px 10px; }
+.rel-res b { font-weight: 700; color: inherit; }
+.modal.rel-review { width: min(680px, 96vw); }
+.rel-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rel-tbl th { text-align: left; font-size: 11.5px; color: var(--text-dim); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.rel-tbl td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.rel-tbl tr.rel-skip td { opacity: .5; }
+.rel-rev-in { width: 72px; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 6px; font: inherit; background: var(--panel); color: var(--text); }
+.rel-rev-in.rel-need { border-color: var(--danger); }
+.rel-warn { color: #b54708; font-size: 11.5px; font-weight: 600; }
 .rel-seg { display: inline-flex; }
 .rel-seg button { padding: 4px 10px; font-size: 12px; }
 .rel-dept { font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 4px; background: rgba(123,104,238,.12); color: var(--accent); }
@@ -9847,6 +9867,19 @@ function myRelDept() {
   return CHG_STRUCT_RE.test(n) ? "structure" : CHG_CIRCUIT_RE.test(n) ? "circuit" : "";
 }
 const relDeptName = (k) => WANT_LABEL[k] || "";
+// ★ 2026-11-29 (owner): a project has many sheets (ใบ), each its own PDF with its own Rev; the file name is fixed except the Rev at
+//   the end → sheet = file name without the Rev tail, rev = that tail. "Latest" = per sheet + department. Nothing new is stored:
+//   the sheet is read back from file_name.
+const REV_TAIL_RE = /[\s_\-.(]*(?<![A-Za-z])(?:rev(?:ision)?|r)\.?\s*[-_]?\s*([0-9]{1,3}[A-Za-z]?|[A-Za-z]{1,2})\)?\s*$/i;
+function parseSheet(fileName) {
+  const base = String(fileName || "").replace(/\.[a-z0-9]{1,5}$/i, "").trim();
+  const m = base.match(REV_TAIL_RE);
+  const sheet = m ? base.slice(0, m.index).replace(/[\s_\-.(]+$/, "").trim() : base;
+  return { sheet: sheet || base, rev: m ? m[1] : "" };
+}
+const sheetKey = (s) => String(s || "").toUpperCase().replace(/\s+/g, " ").trim();
+const relGroupKey = (r) => sheetKey(parseSheet(r.file_name).sheet) + "|" + (r.dept || "");
+const cleanRev = (v) => String(v || "").trim().replace(/^rev\.?\s*/i, "");
 // the "แบบที่สั่งผลิต" section of a job popup. hooks.addComment(c, files) puts the Activity entry in the popup's task copy.
 function buildReleaseSection(box, task, hooks) {
   const body = box.querySelector("[data-rel-body]"), sum = box.querySelector("[data-rel-sum]");
@@ -9854,55 +9887,72 @@ function buildReleaseSection(box, task, hooks) {
   //   drafting departments (e.g. an admin testing) picks one
   let rows = null, loading = false, result = "", relDept = myRelDept();
   const autoDept = !!relDept;
+  const histOpen = new Set();   // sheet groups whose older Revs are shown
   const curAvt = () => hooks.avt() || taskAvt(task);
   const list0 = () => (rows && !rows.error ? rows : []);
-  const latestOf = (k, list) => (list || list0()).find(r => (r.dept || "") === (k || "")) || null;   // rows are newest first
-  const isLatest = (r, list) => latestOf(r.dept, list) === r;
-  const deptChip = (r) => r.dept && relDeptName(r.dept) ? `<span class="rel-dept rel-dept-${escapeHtml(r.dept)}">${escapeHtml(relDeptName(r.dept))}</span>` : "";
-  const groups = (list) => [...new Set((list || list0()).map(r => r.dept || ""))];   // departments present, newest release first
+  // sheet groups: [{ key, sheet, dept, rows (newest first) }] sorted by sheet name
+  function groupsOf(list) {
+    const m = new Map();
+    (list || list0()).forEach(r => { const k = relGroupKey(r); if (!m.has(k)) m.set(k, { key: k, sheet: parseSheet(r.file_name).sheet, dept: r.dept || "", rows: [] }); m.get(k).rows.push(r); });
+    return [...m.values()].sort((a, b) => a.sheet.localeCompare(b.sheet, "th", { numeric: true }) || a.dept.localeCompare(b.dept));
+  }
+  const latestIn = (list, key) => (list || list0()).find(r => relGroupKey(r) === key) || null;   // rows are newest first
+  const deptChip = (k) => k && relDeptName(k) ? `<span class="rel-dept rel-dept-${escapeHtml(k)}">${escapeHtml(relDeptName(k))}</span>` : "";
+  const when = (r) => `${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))}`;
   // ★ 2026-11-29 (owner): open the locked PDF from here — its Drive file lives on the Activity entry the release made (comment_id),
-  //   in this job or in the job on the calendar it was released from
+  //   in this job or in the job on the calendar it was released from (one entry may carry several files → match by name)
   function relFile(r) {
     const find = (t) => t && (t.comments || []).find(c => c.id === r.comment_id);
     const ws = r.board_id && root.boards[r.board_id];
     const c = find(task) || (ws && find((ws.tasks || []).find(t => t.id === r.task_id)));
-    return c && Array.isArray(c.files) ? c.files[0] || null : null;
+    const fs = c && Array.isArray(c.files) ? c.files : [];
+    return fs.find(f => f.name === r.file_name) || (fs.length === 1 ? fs[0] : null);
   }
-  const relFileHtml = (r) => {
-    const f = relFile(r), nm = escapeHtml(r.file_name || "—");
-    if (f && f.id) return `<a class="rel-file rel-open" href="${escapeHtml(driveViewUrl(f.id))}" target="_blank" rel="noopener" data-rel-open="${escapeHtml(f.id)}" data-name="${escapeHtml(f.name || r.file_name || "")}" title="เปิดไฟล์">${ico("file-text")} ${nm}</a>`;
-    return `<span class="rel-file" title="${escapeHtml(r.file_name || "")}">${nm}${f && f.up === "pending" ? ` <span class="rel-meta">· กำลังอัปโหลด…</span>` : f && f.up === "failed" ? ` <span class="rel-meta">· อัปโหลดไม่สำเร็จ</span>` : ""}</span>`;
+  const openHtml = (r, label) => {
+    const f = relFile(r);
+    if (f && f.id) return `<a class="rel-open" href="${escapeHtml(driveViewUrl(f.id))}" target="_blank" rel="noopener" data-rel-open="${escapeHtml(f.id)}" data-name="${escapeHtml(f.name || r.file_name || "")}" title="${escapeHtml(r.file_name || "")}">${ico("file-text")} ${escapeHtml(label)}</a>`;
+    return f && f.up === "pending" ? `<span class="rel-meta">กำลังอัปโหลด…</span>` : f && f.up === "failed" ? `<span class="rel-meta">อัปโหลดไม่สำเร็จ</span>` : "";
   };
-  const relRow = (r, i) => `<div class="rel-row${isLatest(r) ? " rel-latest" : ""}">
-      <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>${deptChip(r)}${isLatest(r) ? `<span class="rel-tag">ล่าสุด</span>` : ""}
-      ${relFileHtml(r)}
-      <span class="rel-meta">${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))} · #${relShort(r.sha256)}</span>
-      ${isAdmin() ? `<button type="button" class="rel-del" data-rel-del="${i}" title="ลบการล็อกแบบนี้ (admin)">✕</button>` : ""}
+  const delBtn = (r) => isAdmin() ? `<button type="button" class="rel-del" data-rel-del="${escapeHtml(r.id)}" title="ลบการล็อกแบบนี้ (admin)">✕</button>` : "";
+  function groupHtml(g) {
+    const r = g.rows[0], older = g.rows.slice(1), open = histOpen.has(g.key);
+    return `<div class="rel-grp">
+      <div class="rel-row rel-latest">
+        <span class="rel-sheet" title="${escapeHtml(r.file_name || "")}">${escapeHtml(g.sheet)}</span>${deptChip(g.dept)}
+        <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>
+        <span class="rel-meta">${escapeHtml(formatDateTH(String(r.released_at).slice(0, 10)))}</span>
+        <span class="rel-acts">${openHtml(r, "เปิด")}${older.length ? `<button type="button" class="rel-hbtn${open ? " on" : ""}" data-rel-hist="${escapeHtml(g.key)}">ประวัติ (${older.length})</button>` : ""}${delBtn(r)}</span>
+      </div>
+      ${open ? `<div class="rel-hist">${older.map(o => `<div class="rel-row rel-old">
+        <span class="rel-rev">Rev.${escapeHtml(o.rev)}</span><span class="rel-meta">${when(o)} · #${relShort(o.sha256)}</span>
+        <span class="rel-acts">${openHtml(o, "เปิด")}${delBtn(o)}</span></div>`).join("")}</div>` : ""}
     </div>`;
+  }
   // ★ 2026-11-29 (owner): admins can delete a release (test rows / mistakes) — supabase-slice19b; logged in Activity
   async function doDelete(r) {
     if (!(await confirmDialog({ title: `ลบการล็อกแบบ Rev.${r.rev}?`, message: `${r.file_name || ""} — ลบแล้วกู้คืนไม่ได้ (ไฟล์ใน Activity ยังอยู่)`, confirmText: "ลบ" }))) return;
     const { data, error } = await getSupabase().from("drawing_releases").delete().eq("id", r.id).select("id");
     if (error) return toast("ลบไม่สำเร็จ: " + error.message);
     if (!data || !data.length) return toast("ลบไม่ได้ — ให้ admin รัน supabase-slice19b-release-delete.sql ก่อน");
-    hooks.addComment({ id: uid("ac"), type: "system", author: currentUser(), text: `🗑 ลบการล็อกแบบ Rev.${r.rev} · ${r.file_name || ""} · #${relShort(r.sha256)}`, at: Date.now() }, []);
+    hooks.addComment({ id: uid("ac"), type: "system", author: currentUser(), text: `🗑 ลบการล็อกแบบ ${parseSheet(r.file_name).sheet} Rev.${r.rev} · #${relShort(r.sha256)}`, at: Date.now() }, []);
     result = ""; toast(`ลบการล็อกแบบ Rev.${r.rev} แล้ว`);
     reload();
   }
   function paint() {
-    const avt = curAvt();
-    sum.textContent = groups().map(k => { const r = latestOf(k); return `${relDeptName(k) ? relDeptName(k) + " " : ""}Rev.${r.rev}`; }).join(" · ");
+    const avt = curAvt(), gs = groupsOf();
+    const newest = list0()[0];
+    sum.textContent = gs.length ? `${gs.length} ใบ · ล่าสุด ${formatDateTH(String(newest.released_at).slice(0, 10))}` : "";
     if (!avt) { body.innerHTML = `<div class="rel-empty">ใส่เลข AVT ของงานก่อน</div>`; return; }
     body.innerHTML = `
       <div class="rel-btns">
         ${hooks.canRelease() ? `${autoDept ? "" : `<span class="dr-seg rel-seg" data-rel-dept>${["structure", "circuit"].map(k => `<button type="button" data-k="${k}"${relDept === k ? ' class="active"' : ""}>${relDeptName(k)}</button>`).join("")}</span>`}
         <button type="button" class="btn btn-sm btn-primary" data-rel-do>${ico("check-square")} Release สั่งผลิต</button>` : ""}
         <button type="button" class="btn btn-sm" data-rel-check>${ico("search")} ตรวจไฟล์</button>
-        <input type="file" accept="application/pdf,.pdf" data-rel-file hidden>
+        <input type="file" accept="application/pdf,.pdf" multiple data-rel-file hidden>
       </div>
       ${result}
       <div class="rel-list">${loading ? `<div class="rel-empty">กำลังโหลด…</div>` : rows && rows.error ? `<div class="rel-empty">${escapeHtml(relErrMsg(rows.error))}</div>`
-        : rows && rows.length ? rows.map(relRow).join("") : `<div class="rel-empty">ยังไม่เคยล็อกแบบ</div>`}</div>`;
+        : gs.length ? gs.map(groupHtml).join("") : `<div class="rel-empty">ยังไม่เคยล็อกแบบ</div>`}</div>`;
     const inp = body.querySelector("[data-rel-file]");
     let mode = "check";
     const pick = (m) => { mode = m; inp.click(); };
@@ -9910,12 +9960,13 @@ function buildReleaseSection(box, task, hooks) {
     if (doBtn) doBtn.addEventListener("click", () => { if (!relDept) return toast("เลือกก่อนว่าเป็นแบบของแผนกไหน"); pick("release"); });
     body.querySelectorAll("[data-rel-dept] button").forEach(b => b.addEventListener("click", () => { relDept = b.dataset.k; paint(); }));
     body.querySelector("[data-rel-check]").addEventListener("click", () => pick("check"));
-    body.querySelectorAll("[data-rel-del]").forEach(b => b.addEventListener("click", () => { const r = rows && rows[+b.dataset.relDel]; if (r) doDelete(r); }));
+    body.querySelectorAll("[data-rel-hist]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.relHist; if (histOpen.has(k)) histOpen.delete(k); else histOpen.add(k); paint(); }));
+    body.querySelectorAll("[data-rel-del]").forEach(b => b.addEventListener("click", () => { const r = list0().find(x => String(x.id) === b.dataset.relDel); if (r) doDelete(r); }));
     body.querySelectorAll("[data-rel-open]").forEach(a => a.addEventListener("click", (ev) => {
       if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;   // modifier-click = Drive in a new tab, like the Activity
       ev.preventDefault(); openFileViewer({ id: a.dataset.relOpen, name: a.dataset.name });
     }));
-    inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) (mode === "release" ? doRelease : doCheck)(f); });
+    inp.addEventListener("change", () => { const fs = [...(inp.files || [])]; inp.value = ""; if (fs.length) (mode === "release" ? doRelease : doCheck)(fs); });
   }
   async function reload() {
     const avt = curAvt(); if (!avt) { rows = []; paint(); return; }
@@ -9924,65 +9975,115 @@ function buildReleaseSection(box, task, hooks) {
     loading = false; paint();
   }
   const isPdf = (f) => /\.pdf$/i.test(f.name || "") || f.type === "application/pdf";
-  async function doRelease(file) {
+  // review table before locking several files: sheet · Rev (editable) · what was locked before · skip duplicates
+  function reviewDialog(items, list) {
+    return new Promise(resolve => {
+      const dn = relDeptName(relDept);
+      const ov = document.createElement("div");
+      ov.className = "overlay";
+      ov.innerHTML = `<div class="modal rel-review" role="dialog" aria-modal="true">
+        <div class="modal-head"><h3>${ico("check-square")} Release สั่งผลิต — แบบ${escapeHtml(dn)}</h3><button class="btn btn-ghost" data-x title="ปิด">✕</button></div>
+        <div class="modal-body"><table class="rel-tbl"><thead><tr><th>ใบ</th><th>Rev.</th><th>ก่อนหน้า</th></tr></thead><tbody>
+        ${items.map((it, i) => {
+          const prev = latestIn(list, sheetKey(it.sheet) + "|" + relDept);
+          return `<tr${it.dup ? ' class="rel-skip"' : ""}><td><div class="rel-sheet">${escapeHtml(it.sheet)}</div><div class="rel-meta">${escapeHtml(it.file.name)}</div></td>
+            <td>${it.dup ? "" : `<input type="text" class="rel-rev-in" data-i="${i}" value="${escapeHtml(it.rev)}" placeholder="Rev">`}</td>
+            <td>${it.dup ? `<span class="rel-meta">ล็อกไว้แล้ว Rev.${escapeHtml(it.dup.rev)} — ข้าม</span>` : prev ? `<span class="rel-meta">Rev.${escapeHtml(prev.rev)} · ${escapeHtml(formatDateTH(String(prev.released_at).slice(0, 10)))}</span>` : `<span class="rel-meta">ใบใหม่</span>`}<div class="rel-warn" data-w="${i}"></div></td></tr>`;
+        }).join("")}</tbody></table></div>
+        <div class="modal-foot"><div style="flex:1"></div><button class="btn" data-x>ยกเลิก</button><button class="btn btn-primary" data-ok></button></div></div>`;
+      document.body.appendChild(ov);
+      const todo = items.filter(it => !it.dup);
+      const okBtn = ov.querySelector("[data-ok]");
+      okBtn.textContent = `ล็อก ${todo.length} ไฟล์`;
+      const check = () => {
+        let bad = 0;
+        ov.querySelectorAll(".rel-rev-in").forEach(inp => {
+          const i = +inp.dataset.i, rv = cleanRev(inp.value), w = ov.querySelector(`[data-w="${i}"]`);
+          const used = rv && list.some(r => relGroupKey(r) === sheetKey(items[i].sheet) + "|" + relDept && String(r.rev).toLowerCase() === rv.toLowerCase());
+          inp.classList.toggle("rel-need", !rv); if (!rv) bad++;
+          w.textContent = used ? `Rev.${rv} ของใบนี้ล็อกไปแล้ว` : "";
+        });
+        return bad;
+      };
+      ov.querySelectorAll(".rel-rev-in").forEach(inp => inp.addEventListener("input", check));
+      check();
+      const done = (v) => { ov.remove(); resolve(v); };
+      ov.querySelectorAll("[data-x]").forEach(b => b.addEventListener("click", () => done(null)));
+      okBtn.addEventListener("click", () => {
+        if (!todo.length) return done(null);
+        if (check()) return toast("ใส่ Rev. ให้ครบทุกไฟล์");
+        ov.querySelectorAll(".rel-rev-in").forEach(inp => { items[+inp.dataset.i].rev = cleanRev(inp.value); });
+        done(todo);
+      });
+      const first = ov.querySelector(".rel-rev-in.rel-need") || ov.querySelector(".rel-rev-in");
+      if (first) setTimeout(() => first.focus(), 30);
+    });
+  }
+  async function doRelease(files) {
     const avt = curAvt();
     if (!avt) return toast("ใส่เลข AVT ของงานก่อน");
-    if (!isPdf(file)) return toast("เลือกไฟล์ PDF");
-    const sha = await sha256Hex(file);
+    const pdfs = files.filter(isPdf);
+    if (!pdfs.length) return toast("เลือกไฟล์ PDF");
+    if (pdfs.length < files.length) toast(`ข้ามไฟล์ที่ไม่ใช่ PDF ${files.length - pdfs.length} ไฟล์`);
     const list = await loadReleases(chgKey(avt));
     if (list.error) return toast(relErrMsg(list.error));
-    const dup = list.find(r => r.sha256 === sha);
-    if (dup) { rows = list; result = ""; paint(); return toast(`ไฟล์นี้ล็อกไว้แล้ว — Rev.${dup.rev}`); }
+    const items = await Promise.all(pdfs.map(async file => { const sha = await sha256Hex(file), p = parseSheet(file.name); return { file, sha, sheet: p.sheet, rev: p.rev, dup: list.find(r => r.sha256 === sha) || null }; }));
+    if (items.every(it => it.dup)) { rows = list; result = ""; paint(); return toast(items.length > 1 ? "ทุกไฟล์ล็อกไว้แล้ว" : `ไฟล์นี้ล็อกไว้แล้ว — Rev.${items[0].dup.rev}`); }
     const open = openChangesFor({ avt, so: task.so });
-    if (open.length && !(await confirmDialog({ title: "ยังมีคำขอแก้แบบค้าง", message: open.map(openChangeLabel).join(" · ") + " — ล็อกแบบนี้สั่งผลิตเลยไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
-    const dn = relDeptName(relDept);
-    const last = list[0];   // newest release of this AVT (any department) — the Rev sequence is shared
-    const rev = await promptDialog({ title: `Release สั่งผลิต — แบบ${dn}`, message: `${file.name} · ${fmtBytes(file.size)}${last ? ` · Rev ล่าสุดของงานนี้: ${last.rev}${relDeptName(last.dept) ? " (" + relDeptName(last.dept) + ")" : ""}` : ""}`, placeholder: "Rev. เช่น 03", confirmText: "ล็อกแบบ" });
-    if (rev === null) return;
-    const rv = String(rev).trim().replace(/^rev\.?\s*/i, "");
-    if (!rv) return toast("ใส่ Rev. ก่อน");
-    if (list.some(r => String(r.rev).toLowerCase() === rv.toLowerCase()) && !(await confirmDialog({ title: `Rev.${rv} ถูกใช้แล้ว`, message: "งานนี้มีการล็อก Rev นี้ไว้แล้ว — ล็อกซ้ำ Rev เดิมไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
-    const cid = uid("cm");
-    const sb = getSupabase();
-    const payload = { avt, avt_key: chgKey(avt), so: (task.so || "").trim() || null, project: task.title || null,
-      board_id: root.activeBoard, task_id: task.id, rev: rv, sha256: sha, file_name: file.name, file_size: file.size, comment_id: cid, released_name: currentUser(), dept: relDept };
+    if (open.length && !(await confirmDialog({ title: "ยังมีคำขอแก้แบบค้าง", message: open.map(openChangeLabel).join(" · ") + " — ล็อกแบบสั่งผลิตเลยไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
+    const todo = await reviewDialog(items, list);
+    if (!todo) return;
+    const dn = relDeptName(relDept), cid = uid("cm"), sb = getSupabase();
+    const payload = todo.map(it => ({ avt, avt_key: chgKey(avt), so: (task.so || "").trim() || null, project: task.title || null, board_id: root.activeBoard, task_id: task.id,
+      rev: it.rev, sha256: it.sha, file_name: it.file.name, file_size: it.file.size, comment_id: cid, released_name: currentUser(), dept: relDept }));
     let { error } = await sb.from("drawing_releases").insert(payload);
-    if (error && relNoDeptCol(error.message)) { _relHasDept = false; delete payload.dept; ({ error } = await sb.from("drawing_releases").insert(payload)); if (!error) toast("ล็อกแล้ว แต่ยังแยกแผนกไม่ได้ — ให้ admin รัน supabase-slice19c-release-dept.sql"); }
+    if (error && relNoDeptCol(error.message)) { _relHasDept = false; payload.forEach(p => delete p.dept); ({ error } = await sb.from("drawing_releases").insert(payload)); if (!error) toast("ล็อกแล้ว แต่ยังแยกแผนกไม่ได้ — ให้ admin รัน supabase-slice19c-release-dept.sql"); }
     if (error) return toast(relErrMsg(error.message));
-    const files = driveConfigured() ? pendingEntries([{ isImage: false, name: file.name, mime: file.type || "application/pdf", file }], taskFolderName(task)) : [];
+    const up = driveConfigured() ? pendingEntries(todo.map(it => ({ isImage: false, name: it.file.name, mime: it.file.type || "application/pdf", file: it.file })), taskFolderName(task)) : [];
+    const lines = todo.map(it => `• ${it.sheet} Rev.${it.rev} #${relShort(it.sha)}`);
     hooks.addComment({ id: cid, author: currentUser(), ...(currentProfile ? { authorId: currentProfile.id } : {}),
-      text: `🔒 Release สั่งผลิต แบบ${dn} Rev.${rv} · ${file.name} · #${relShort(sha)}`, photo: null, ...(files.length ? { files } : {}), at: Date.now() }, files);
-    result = `<div class="rel-res ok">${ico("check-circle")} ล็อกแบบ${escapeHtml(dn)} Rev.${escapeHtml(rv)} แล้ว</div>`;
-    toast(`ล็อกแบบ${dn} Rev.${rv} สั่งผลิตแล้ว${files.length ? "" : " (ไม่ได้เก็บไฟล์ — ยังไม่ได้ตั้ง Google Drive)"}`);
+      text: `🔒 Release สั่งผลิต แบบ${dn} · ${todo.length} ไฟล์\n${lines.join("\n")}`, photo: null, ...(up.length ? { files: up } : {}), at: Date.now() }, up);
+    result = `<div class="rel-res ok">${ico("check-circle")} ล็อกแบบ${escapeHtml(dn)} ${todo.length} ไฟล์แล้ว</div>`;
+    toast(`ล็อกแบบ${dn} ${todo.length} ไฟล์แล้ว${up.length ? "" : " (ไม่ได้เก็บไฟล์ — ยังไม่ได้ตั้ง Google Drive)"}`);
     reload();
   }
-  async function doCheck(file) {
-    if (!isPdf(file)) return toast("เลือกไฟล์ PDF");
-    const sha = await sha256Hex(file), avt = curAvt();
+  async function doCheck(files) {
+    const pdfs = files.filter(isPdf);
+    if (!pdfs.length) return toast("เลือกไฟล์ PDF");
+    const avt = curAvt();
     const list = avt ? await loadReleases(chgKey(avt)) : [];
     if (list.error) return toast(relErrMsg(list.error));
     rows = list;
-    const hit = list.find(r => r.sha256 === sha);
-    const when = (r) => `${escapeHtml(r.released_name || "—")} · ${escapeHtml(formatDateTimeTH(new Date(r.released_at).getTime()))}`;
-    const dl = (k) => relDeptName(k) ? `แบบ${relDeptName(k)} ` : "";
-    const latestAll = groups(list).map(k => { const r = latestOf(k, list); return `${dl(k)}Rev.${escapeHtml(r.rev)}`; }).join(" · ");
-    if (hit && isLatest(hit, list)) result = `<div class="rel-res ok">${ico("check-circle")} ตรงกับ${dl(hit.dept)}Rev.${escapeHtml(hit.rev)} — ฉบับล่าสุด${relDeptName(hit.dept) ? "ของแผนก" + escapeHtml(relDeptName(hit.dept)) : ""} <span>${when(hit)}</span></div>`;
-    else if (hit) { const L = latestOf(hit.dept, list); result = `<div class="rel-res warn">${ico("alert")} ตรงกับ${dl(hit.dept)}Rev.${escapeHtml(hit.rev)} แต่ไม่ใช่ฉบับล่าสุด — ล่าสุดคือ Rev.${escapeHtml(L.rev)} <span>${when(L)}</span></div>`; }
-    else {
+    const dl = (k) => relDeptName(k) ? ` (${relDeptName(k)})` : "";
+    const res = await Promise.all(pdfs.map(async file => {
+      const sha = await sha256Hex(file), sheet = parseSheet(file.name).sheet;
+      const hit = list.find(r => r.sha256 === sha);
+      if (hit) {
+        const L = latestIn(list, relGroupKey(hit));
+        return L === hit ? { lv: 0, html: `${ico("check-circle")} <b>${escapeHtml(parseSheet(hit.file_name).sheet)}</b> Rev.${escapeHtml(hit.rev)}${dl(hit.dept)} — ฉบับล่าสุด` }
+          : { lv: 1, html: `${ico("alert")} <b>${escapeHtml(parseSheet(hit.file_name).sheet)}</b> Rev.${escapeHtml(hit.rev)} — ไม่ใช่ฉบับล่าสุด (ล่าสุด Rev.${escapeHtml(L.rev)} · ${when(L)})` };
+      }
+      const same = list.filter(r => sheetKey(parseSheet(r.file_name).sheet) === sheetKey(sheet));
+      if (same.length) return { lv: 2, html: `${ico("x-circle")} <b>${escapeHtml(sheet)}</b> — ไม่ตรงกับแบบที่ล็อกไว้ (ล่าสุด Rev.${escapeHtml(same[0].rev)} · ${when(same[0])})` };
       const other = (await findReleasesBySha(sha)).filter(r => chgKey(r.avt) !== chgKey(avt));
-      result = other.length
-        ? `<div class="rel-res warn">${ico("alert")} ไฟล์นี้เป็นแบบของงานอื่น — ${escapeHtml(other[0].avt)} Rev.${escapeHtml(other[0].rev)}</div>`
-        : `<div class="rel-res bad">${ico("x-circle")} ไม่ตรงกับแบบที่ล็อกไว้${list.length ? ` — ล่าสุดคือ ${latestAll}` : " — งานนี้ยังไม่เคยล็อกแบบ"}</div>`;
+      if (other.length) return { lv: 1, html: `${ico("alert")} <b>${escapeHtml(sheet)}</b> — เป็นแบบของงานอื่น ${escapeHtml(other[0].avt)} Rev.${escapeHtml(other[0].rev)}` };
+      return { lv: 2, html: `${ico("x-circle")} <b>${escapeHtml(sheet)}</b> — ใบนี้ยังไม่เคยล็อก` };
+    }));
+    const cls = ["ok", "warn", "bad"];
+    if (res.every(r => r.lv === 0)) result = res.length > 1 ? `<div class="rel-res ok">${ico("check-circle")} ตรงกับแบบที่ล็อกไว้ทั้งหมด ${res.length} ไฟล์ — ฉบับล่าสุดทุกใบ</div>` : `<div class="rel-res ok">${res[0].html}</div>`;
+    else {
+      const bad = res.filter(r => r.lv > 0).length;
+      result = `<div class="rel-checks">${res.length > 1 ? `<div class="rel-res ${bad && res.some(r => r.lv === 2) ? "bad" : "warn"}">${ico("alert")} มีปัญหา ${bad} จาก ${res.length} ไฟล์</div>` : ""}
+        ${res.slice().sort((a, b) => b.lv - a.lv).map(r => `<div class="rel-res ${cls[r.lv]}">${r.html}</div>`).join("")}</div>`;
     }
-    result = result.replace(/<\/div>$/, ` <span class="rel-fname">${escapeHtml(file.name)}</span></div>`);
     paint();
   }
-  // drop a PDF on the section = ตรวจไฟล์
+  // drop PDFs on the section = ตรวจไฟล์
   box.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("rel-drop"); } });
   box.addEventListener("dragleave", () => box.classList.remove("rel-drop"));
-  box.addEventListener("drop", e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; box.classList.remove("rel-drop"); if (!f) return; e.preventDefault(); box.open = true; doCheck(f); });
+  box.addEventListener("drop", e => { const fs = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : []; box.classList.remove("rel-drop"); if (!fs.length) return; e.preventDefault(); box.open = true; doCheck(fs); });
   box.addEventListener("toggle", () => { if (box.open && rows === null) reload(); });
-  // the PDF just finished uploading → its name becomes a link (listener goes away with the popup)
+  // the PDF just finished uploading → "เปิด" appears (listener goes away with the popup)
   const onAtt = () => { if (!box.isConnected) { document.removeEventListener("attach-updated", onAtt); return; } if (rows && !rows.error) paint(); };
   document.addEventListener("attach-updated", onAtt);
   paint();
