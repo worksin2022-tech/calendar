@@ -10180,7 +10180,16 @@ async function fetchPendingDrawingRequests() {
   if (!sb) { toast("โหลด Supabase ไม่สำเร็จ — เช็คอินเทอร์เน็ต/การตั้งค่า"); return null; }
   const { data, error } = await sb.from("drawing_requests").select("*").eq("status", "pending").order("created_at", { ascending: true });
   if (error) { toast("ดึงคำขอไม่สำเร็จ: " + error.message); return null; }
-  return (data || []).filter(r => r.kind !== "change");   // ★ 2026-11-30 change requests are taken in automatically (autoImportChanges)
+  return (data || []).filter(r => r.kind !== "change" && reqIsForMe(r));   // ★ 2026-11-30 change requests are taken in automatically (autoImportChanges)
+}
+// ★ 2026-11-30 (owner: ขอเขียนแบบไฟฟ้า ไม่ควรเด้งที่เขียนแบบโครงสร้าง) — the list + badge show a drafter only the requests for their own
+//   drafting department (the requester's choice, replies.want; older requests without a choice = วงจรไฟฟ้า, as they were routed).
+//   Someone outside the drafting departments (e.g. an admin with no department there) sees every request.
+function reqIsForMe(r) {
+  const role = myRelDept();
+  if (!role) return true;
+  const want = reqWant(r);
+  return (want.length ? want : ["circuit"]).includes(role);
 }
 // refresh the sidebar badge with the current pending count (fire-and-forget; safe to call anytime)
 async function refreshImportBadge() {
