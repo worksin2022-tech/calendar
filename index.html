@@ -9650,6 +9650,30 @@ function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, f
     const missing = (want || []).filter(w => !deptsForRoles(ws, [w]).length);
     if (missing.length) toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนก${missing.map(w => WANT_LABEL[w]).join(", ")} — เพิ่มที่ ⚙ › แผนก`);
     const sum = wantDepts.length ? summary.replace(/^📐 คำขอเขียนแบบวงจรไฟฟ้า/, `📐 คำขอเขียนแบบ → ${wantDepts.map(d => d.name).join(", ")}`) : summary;
+    // ★ 2026-11-30 (owner: ขอแบบโครงสร้างไปเสนอราคาก่อน ได้งานแล้วค่อยขอแบบวงจร) — same AVT/SO already has a job → the chosen
+    //   departments join that job (stage + alert) instead of a second card for the same AVT
+    const same = wantDepts.length ? findReqJob(ws, dwg, so) : null;
+    if (same) {
+      if (!Array.isArray(same.deptStages)) same.deptStages = [];
+      wantDepts.forEach(d => { const stg = taskStage(same, d.id); if (!stg) same.deptStages.push({ deptId: d.id, due, done: false, fields: {} }); else if (!stg.due) stg.due = due; });
+      const ac = { id: uid("al"), type: "alert", author: submitter, toDept: wantDepts[0].id, ...(wantDepts.length > 1 ? { toDepts: wantDepts.map(d => d.id) } : {}), text: sum, photo: photo || null, ...(files && files.length ? { files } : {}), at: Date.now(), ack: false };
+      let alertOthers2 = false;
+      if (imported) {
+        const others = alertDepts(ac).filter(id => !sameDept(id, myDeptIn(ws)));
+        if (others.length) { ac.toDept = others[0]; if (others.length > 1) ac.toDepts = others; else delete ac.toDepts; alertOthers2 = true; }
+        else Object.assign(ac, { ack: true, ackBy: currentUser(), ackAt: Date.now() });
+      }
+      if (!Array.isArray(same.comments)) same.comments = [];
+      same.comments.push(ac);
+      if (driveFolderId && !same.driveFolderId) same.driveFolderId = driveFolderId;
+      if (dwg && !same.avt) same.avt = String(dwg).trim();
+      if (so && !same.so) same.so = so;
+      same.updatedAt = Date.now(); follow(same);
+      saveState(); renderAll();
+      if (!imported || alertOthers2) pushForComment(same, ac, "drawing");
+      if (!imported) pushNotify("alert", "📐 คำขอเขียนแบบ (งานเดิม)", `${same.title} · DWG ${dwg}`, "dr-" + same.id);
+      return { boardName: boardNameOf("drawing"), attached: true, title: same.title };
+    }
     const nt = buildReqTask(ws, project, due, detail, reqMeta, sum, photo, files, driveFolderId, wantDepts);
     // ★ 2026-10-09: taken in through "ดึงคำขอจากฟอร์ม" = the drawing team already saw it → the request note is
     //   acknowledged by whoever imported it (no "รับทราบ" to press, no push to their own department)
@@ -9724,6 +9748,11 @@ function deptsForRoles(ws, roles) {
 }
 const WANT_LABEL = { structure: "โครงสร้าง", circuit: "วงจรไฟฟ้า" };
 function reqWant(row) { const w = row && row.replies && Array.isArray(row.replies.want) ? row.replies.want : []; return w.filter(x => WANT_LABEL[x]); }
+// job of the drawing calendar with this AVT (else SO) — for a new-drawing request on a job that already exists
+function findReqJob(ws, dwg, so) {
+  const tasks = (ws && ws.tasks) || [], a = chgKey(dwg), s = chgKey(so);
+  return (a && tasks.find(t => chgKey(taskAvt(t)) === a)) || (s && tasks.find(t => chgKey(t.so) === s)) || null;
+}
 function findChangeTask(ws, dwg, so, project) {
   const tasks = (ws && ws.tasks) || [], a = chgKey(dwg), s = chgKey(so), p = String(project || "").trim();
   return (a && tasks.find(t => chgKey(taskAvt(t)) === a)) || (s && tasks.find(t => chgKey(t.so) === s)) || (p && tasks.find(t => (t.title || "").trim() === p)) || null;
@@ -9731,13 +9760,17 @@ function findChangeTask(ws, dwg, so, project) {
 function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, sentAt, reqId, rep }) {
   const ws = root.boards.drawing;
   if (!ws) { toast(`คุณไม่มีสิทธิ์เข้าปฏิทิน “${boardNameOf("drawing")}” — ให้ admin ติ๊กสิทธิ์ให้ก่อน`); return { denied: true }; }
-  const { list: depts, hasStruct } = changeTargetDepts(ws);
-  if (!depts.length) { toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนก — เพิ่มที่ ⚙ › แผนก ก่อน`); return { denied: true }; }
+  const { list: allDepts, hasStruct } = changeTargetDepts(ws);
+  if (!allDepts.length) { toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนก — เพิ่มที่ ⚙ › แผนก ก่อน`); return { denied: true }; }
+  let t = findChangeTask(ws, dwg, so, project);
+  // ★ 2026-11-30 (owner: ช่วงเสนอราคามีแต่แบบโครงสร้าง วงจรยังไม่เริ่ม) — the job already has a โครงสร้าง stage → only the
+  //   departments on the job (วงจร joins once it's requested). No job / no โครงสร้าง stage (old jobs) → every department, as before
+  const stDepts = allDepts.filter(d => CHG_STRUCT_RE.test(d.name || ""));
+  const depts = t && stDepts.some(d => taskStage(t, d.id)) ? allDepts.filter(d => stDepts.includes(d) || taskStage(t, d.id)) : allDepts;
   const reqMeta = { kind: "change", dwgNo: dwg, submitter, salesTeam: sales, at: sentAt || Date.now(), ...(so ? { so } : {}), ...(filedBy ? { filedById: filedBy } : {}) };
   const summary = ["✏️ คำขอแก้ไขแบบ", ...(so ? [`SO: ${so}`] : []), `เลข DWG: ${dwg}`, `ผู้ยื่น: ${submitter}${sales ? ` · Sales: ${sales}` : ""}`].concat(detail ? [detail] : []).join("\n");
   const c = { id: uid("al"), type: "alert", author: submitter, toDept: depts[0].id, toDepts: depts.map(d => d.id), text: summary, photo: photo || null,
     ...(files && files.length ? { files } : {}), at: Date.now(), ack: false, chg: { reqId: reqId || null, filedBy: filedBy || "", rep: rep && typeof rep === "object" ? rep : {} } };
-  let t = findChangeTask(ws, dwg, so, project);
   const attached = !!t;
   if (t) {
     if (!Array.isArray(t.deptStages)) t.deptStages = [];
