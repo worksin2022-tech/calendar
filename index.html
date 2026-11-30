@@ -390,6 +390,11 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .chg-rep-ok { color: #12b76a; font-weight: 600; }
 .chg-rep-na { color: var(--text-dim); font-weight: 600; }
 .chg-rep-wait { color: var(--danger); font-weight: 600; }
+.chg-rep-doing { color: #b54708; font-weight: 600; }
+.rel-close { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(247,144,9,.10); display: flex; flex-direction: column; gap: 6px; }
+.rel-close-t { font-size: 12px; font-weight: 700; color: #b54708; }
+.rel-close label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.rel-close input { margin-top: 3px; }
 .chg-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .rel-body { padding: 8px 0 2px; display: flex; flex-direction: column; gap: 8px; }
 .rel-btns { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -9750,38 +9755,47 @@ function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy,
 }
 function isChangeAlert(c) { return !!(c && c.type === "alert" && c.chg && typeof c.chg === "object"); }
 function chgMyDept(c) { const ws = root.boards.drawing || state, my = myDeptIn(ws); return my && alertDepts(c).includes(my) ? my : ""; }
-// reply rows "แผนก: ✓ แก้แล้ว Rev.C · ชื่อ · เวลา" / "รอตอบ"
+/* ★ 2026-11-30 (owner: แจ้งเตือนเพิ่งวิ่งไปหาเขียนแบบ ยังไม่ได้แก้จริง) — two stages per department:
+   1) the alert arrives → รับทราบ (res "ack" = กำลังแก้) or ไม่กระทบ (res "na" = finished)
+   2) the work is done → แก้แล้ว (res "done", Rev) — from the job, or by ticking "แก้ครบแล้ว" when releasing (lock) the drawings.
+   Only done / na count as finished; the request closes when every department is finished. */
+const chgFinal = (r) => !!r && (r.res === "done" || r.res === "na");
+// reply rows "แผนก: กำลังแก้ / ✓ แก้แล้ว Rev.C / — ไม่กระทบ / รอรับทราบ · ชื่อ · เวลา"
 function chgRepsHtml(c) {
   const ws = root.boards.drawing || state, rep = (c.chg && c.chg.rep) || {};
   return `<div class="chg-reps">${alertDepts(c).map(id => {
     const d = getDeptIn(ws, id) || { name: id }, r = rep[id];
-    const res = !r ? `<span class="chg-rep-wait">${ico("clock")} รอตอบ</span>`
+    const res = !r ? `<span class="chg-rep-wait">${ico("clock")} รอรับทราบ</span>`
+      : r.res === "ack" ? `<span class="chg-rep-doing">${ico("edit")} กำลังแก้</span>`
       : r.res === "done" ? `<span class="chg-rep-ok">${ico("check-circle")} แก้แล้ว${r.rev ? " Rev." + escapeHtml(r.rev) : ""}</span>`
       : `<span class="chg-rep-na">— ไม่กระทบ</span>`;
     return `<div class="chg-rep"><span class="chg-rep-dept">${escapeHtml(d.name)}</span>${res}${r ? `<span class="muted">${escapeHtml(r.by || "—")} · ${escapeHtml(formatDateTimeTH(r.at))}</span>` : ""}</div>`;
   }).join("")}</div>`;
 }
+// buttons for MY department at its current stage (Activity of the job)
 function chgBtnsHtml(c) {
-  return chgMyDept(c) && !((c.chg.rep || {})[chgMyDept(c)]) && !c.chg.done && !c.rejected
-    ? `<div class="chg-btns"><button type="button" class="btn btn-sm btn-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button><button type="button" class="btn btn-sm" data-chg="na">ไม่กระทบ</button></div>` : "";
+  const my = chgMyDept(c), r = my && (c.chg.rep || {})[my];
+  if (!my || c.chg.done || c.rejected || chgFinal(r)) return "";
+  return `<div class="chg-btns">${!r ? `<button type="button" class="btn btn-sm btn-ack" data-chg="ack">${ico("check-circle")} รับทราบ</button>`
+    : `<button type="button" class="btn btn-sm btn-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button>`}<button type="button" class="btn btn-sm" data-chg="na">ไม่กระทบ</button></div>`;
 }
-// my department answers. returns true when something was written (caller saves)
 async function chgAsk(res) {
   if (res !== "done") return { rev: "" };
-  const rev = await promptDialog({ title: "แก้แบบแล้ว", message: "Rev. ของแบบที่แก้", placeholder: "เช่น C", confirmText: "บันทึก" });
+  const rev = await promptDialog({ title: "แก้แบบแล้ว", message: "Rev. ของแบบที่แก้", placeholder: "เช่น 03", confirmText: "บันทึก" });
   return rev === null ? null : { rev: String(rev).trim().replace(/^rev\.?\s*/i, "") };
 }
-function chgReply(task, c, res, rev) {
-  const ws = root.boards.drawing || state, my = chgMyDept(c);
-  if (!my || !isChangeAlert(c)) return false;
+// write one department's answer on a change alert. returns true when something changed (caller saves)
+function chgSetReply(task, c, deptId, res, rev) {
+  if (!isChangeAlert(c) || !deptId || !alertDepts(c).includes(deptId) || c.chg.done) return false;
   if (!c.chg.rep || typeof c.chg.rep !== "object") c.chg.rep = {};
-  if (c.chg.rep[my]) return false;
-  const d = getDeptIn(ws, my) || { name: "" }, at = Date.now();
-  c.chg.rep[my] = { res, ...(rev ? { rev } : {}), by: currentUser(), ...(currentProfile ? { byId: currentProfile.id } : {}), at };
+  const cur = c.chg.rep[deptId];
+  if (chgFinal(cur) || (res === "ack" && cur)) return false;
+  const ws = root.boards.drawing || state, d = getDeptIn(ws, deptId) || { name: "" }, at = Date.now();
+  c.chg.rep[deptId] = { res, ...(rev ? { rev } : {}), by: currentUser(), ...(currentProfile ? { byId: currentProfile.id } : {}), at };
   if (!Array.isArray(c.acks)) c.acks = [];
   if (currentProfile && !c.acks.some(a => a && a.id === currentProfile.id)) c.acks.push({ id: currentProfile.id, name: currentUser(), at });
-  logActivity(task, res === "done" ? `✏️ แก้แบบแล้ว${rev ? " Rev." + rev : ""} (${d.name})` : `✏️ ไม่กระทบแบบ (${d.name})`);
-  if (alertDepts(c).every(id => c.chg.rep[id]) && !c.chg.done) {
+  logActivity(task, res === "ack" ? `✏️ รับทราบคำขอแก้แบบ — กำลังแก้ (${d.name})` : res === "done" ? `✏️ แก้แบบแล้ว${rev ? " Rev." + rev : ""} (${d.name})` : `✏️ ไม่กระทบแบบ (${d.name})`);
+  if (alertDepts(c).every(id => chgFinal(c.chg.rep[id]))) {
     c.chg.done = true;
     if (!c.ack) { c.ack = true; c.ackBy = currentUser(); c.ackAt = at; }
     const to = drawRequesterId({ filedById: c.chg.filedBy, submitter: c.author });
@@ -9791,13 +9805,22 @@ function chgReply(task, c, res, rev) {
   syncChangeRow(c, ws);
   return true;
 }
-// wire the แก้แล้ว / ไม่กระทบ buttons inside el; after() = save + repaint of the caller
+function chgReply(task, c, res, rev) { return chgSetReply(task, c, chgMyDept(c), res, rev); }
+// wire the รับทราบ / แก้แล้ว / ไม่กระทบ buttons inside el; after() = save + repaint of the caller
 function wireChgBtns(el, task, c, after) {
   el.querySelectorAll("[data-chg]").forEach(b => b.addEventListener("click", async () => {
     const ans = await chgAsk(b.dataset.chg);
     if (!ans) return;
     if (chgReply(task, c, b.dataset.chg, ans.rev)) after();
   }));
+}
+// open change alerts of drawing department deptId for the job with this AVT (drawing calendar) — for "แก้ครบแล้ว" when releasing
+function openChangeAlertsFor(avt, deptId) {
+  const ws = root.boards.drawing, k = chgKey(avt), out = [];
+  if (!ws || !k || !deptId) return out;
+  (ws.tasks || []).forEach(t => { if (chgKey(taskAvt(t)) !== k) return;
+    (t.comments || []).forEach(c => { if (isChangeAlert(c) && !c.chg.done && !c.rejected && alertDepts(c).includes(deptId) && !chgFinal((c.chg.rep || {})[deptId])) out.push({ task: t, c }); }); });
+  return out;
 }
 // summary → drawing_requests.replies { need:[ชื่อแผนก], rep:{ ชื่อแผนก:{res,rev,by,at} } } (+ status done when every department answered)
 async function syncChangeRow(c, ws) {
@@ -9836,11 +9859,13 @@ function openChangesFor(t) {
 function openChangeWaiting(r) {   // department names still to answer ([] + pending = the drawing team hasn't taken it in yet)
   const rp = r.replies && typeof r.replies === "object" ? r.replies : {};
   const need = Array.isArray(rp.need) ? rp.need : [], rep = rp.rep || {};
-  return need.filter(n => !rep[n]);
+  return need.filter(n => !(rep[n] && (rep[n].res === "done" || rep[n].res === "na")));
 }
+// ★ 2026-11-30 "แก้แบบ: โครงสร้าง กำลังแก้ · วงจรไฟฟ้า รอรับทราบ" (department names shortened — the "เขียนแบบ" prefix dropped)
 function openChangeLabel(r) {
-  const w = openChangeWaiting(r);
-  return r.status === "pending" || !w.length ? "รอแก้แบบ" : "รอแก้แบบ: " + w.join(", ");
+  const w = openChangeWaiting(r), rep = ((r.replies && r.replies.rep) || {});
+  if (r.status === "pending" || !w.length) return "รอแก้แบบ";
+  return "แก้แบบ: " + w.map(n => `${String(n).replace(/^เขียนแบบ\s*/, "")} ${rep[n] && rep[n].res === "ack" ? "กำลังแก้" : "รอรับทราบ"}`).join(" · ");
 }
 function chgChipHtml(t) {
   const rows = openChangesFor(t);
@@ -10005,7 +10030,8 @@ function buildReleaseSection(box, task, hooks) {
   }
   const isPdf = (f) => /\.pdf$/i.test(f.name || "") || f.type === "application/pdf";
   // review table before locking several files: sheet · Rev (editable) · what was locked before · skip duplicates
-  function reviewDialog(items, list) {
+  // closable = this department's open change requests for the job (openChangeAlertsFor) → "แก้ครบแล้ว — ปิดคำขอ…" ticks (never pre-ticked)
+  function reviewDialog(items, list, closable) {
     return new Promise(resolve => {
       const dn = relDeptName(relDept);
       const ov = document.createElement("div");
@@ -10018,7 +10044,11 @@ function buildReleaseSection(box, task, hooks) {
           return `<tr${it.dup ? ' class="rel-skip"' : ""}><td><div class="rel-sheet">${escapeHtml(it.sheet)}</div><div class="rel-meta">${escapeHtml(it.file.name)}</div></td>
             <td>${it.dup ? "" : `<input type="text" class="rel-rev-in" data-i="${i}" value="${escapeHtml(it.rev)}" placeholder="Rev">`}</td>
             <td>${it.dup ? `<span class="rel-meta">ล็อกไว้แล้ว Rev.${escapeHtml(it.dup.rev)} — ข้าม</span>` : prev ? `<span class="rel-meta">Rev.${escapeHtml(prev.rev)} · ${escapeHtml(formatDateTH(String(prev.released_at).slice(0, 10)))}</span>` : `<span class="rel-meta">ใบใหม่</span>`}<div class="rel-warn" data-w="${i}"></div></td></tr>`;
-        }).join("")}</tbody></table></div>
+        }).join("")}</tbody></table>
+        ${closable.length ? `<div class="rel-close"><div class="rel-close-t">${ico("edit")} คำขอแก้แบบที่ค้างอยู่ — ติ๊กเมื่อแก้ครบแล้ว</div>
+          ${closable.map((x, i) => { const what = String(x.c.text || "").split("\n").filter(l => !/^(✏️|SO:|เลข DWG:|ผู้ยื่น:)/.test(l)).join(" ").slice(0, 80) || "คำขอแก้ไขแบบ";
+            return `<label><input type="checkbox" data-close="${i}"><span>แก้ครบแล้ว — ปิดคำขอ “${escapeHtml(what)}” <span class="rel-meta">(ยื่น ${escapeHtml(formatDateTH(new Date(x.c.at).toISOString().slice(0, 10)))})</span></span></label>`; }).join("")}</div>` : ""}
+        </div>
         <div class="modal-foot"><div style="flex:1"></div><button class="btn" data-x>ยกเลิก</button><button class="btn btn-primary" data-ok></button></div></div>`;
       document.body.appendChild(ov);
       const todo = items.filter(it => !it.dup);
@@ -10042,7 +10072,7 @@ function buildReleaseSection(box, task, hooks) {
         if (!todo.length) return done(null);
         if (check()) return toast("ใส่ Rev. ให้ครบทุกไฟล์");
         ov.querySelectorAll(".rel-rev-in").forEach(inp => { items[+inp.dataset.i].rev = cleanRev(inp.value); });
-        done(todo);
+        done({ todo, close: [...ov.querySelectorAll("[data-close]:checked")].map(cb => closable[+cb.dataset.close]) });
       });
       const first = ov.querySelector(".rel-rev-in.rel-need") || ov.querySelector(".rel-rev-in");
       if (first) setTimeout(() => first.focus(), 30);
@@ -10058,10 +10088,12 @@ function buildReleaseSection(box, task, hooks) {
     if (list.error) return toast(relErrMsg(list.error));
     const items = await Promise.all(pdfs.map(async file => { const sha = await sha256Hex(file), p = parseSheet(file.name); return { file, sha, sheet: p.sheet, rev: p.rev, dup: list.find(r => r.sha256 === sha) || null }; }));
     if (items.every(it => it.dup)) { rows = list; result = ""; paint(); return toast(items.length > 1 ? "ทุกไฟล์ล็อกไว้แล้ว" : `ไฟล์นี้ล็อกไว้แล้ว — Rev.${items[0].dup.rev}`); }
-    const open = openChangesFor({ avt, so: task.so });
-    if (open.length && !(await confirmDialog({ title: "ยังมีคำขอแก้แบบค้าง", message: open.map(openChangeLabel).join(" · ") + " — ล็อกแบบสั่งผลิตเลยไหม?", confirmText: "ล็อกต่อ", danger: true, icon: "⚠️" }))) return;
-    const todo = await reviewDialog(items, list);
-    if (!todo) return;
+    // ★ 2026-11-30 the open change requests of THIS drawing department are offered in the review table ("แก้ครบแล้ว" ticks) instead of a warning
+    const dws = root.boards.drawing;
+    const relDeptId = dws ? (autoDept ? myDeptIn(dws) : ((deptsForRoles(dws, [relDept])[0] || {}).id || "")) : "";
+    const ans = await reviewDialog(items, list, openChangeAlertsFor(avt, relDeptId));
+    if (!ans) return;
+    const todo = ans.todo;
     const dn = relDeptName(relDept), cid = uid("cm"), sb = getSupabase();
     const payload = todo.map(it => ({ avt, avt_key: chgKey(avt), so: (task.so || "").trim() || null, project: task.title || null, board_id: root.activeBoard, task_id: task.id,
       rev: it.rev, sha256: it.sha, file_name: it.file.name, file_size: it.file.size, comment_id: cid, released_name: currentUser(), dept: relDept }));
@@ -10070,6 +10102,18 @@ function buildReleaseSection(box, task, hooks) {
     if (error) return toast(relErrMsg(error.message));
     const up = driveConfigured() ? pendingEntries(todo.map(it => ({ isImage: false, name: it.file.name, mime: it.file.type || "application/pdf", file: it.file })), taskFolderName(task)) : [];
     const lines = todo.map(it => `• ${it.sheet} Rev.${it.rev} #${relShort(it.sha)}`);
+    // ticked "แก้ครบแล้ว" → this department's answer becomes แก้แล้ว with the Rev(s) just locked. The alert may live on THIS job
+    // (then the popup's copy is changed and saved with the Release entry below) or on the job on the drawing calendar.
+    if (ans.close.length) {
+      const revs = [...new Set(todo.map(it => it.rev))].join(", ");
+      let stored = false;
+      ans.close.forEach(({ task: t, c }) => {
+        const mine = t.id === task.id && root.activeBoard === "drawing";
+        const cc = mine ? (task.comments || []).find(x => x.id === c.id) : c;
+        if (cc && chgSetReply(mine ? task : t, cc, relDeptId, "done", revs) && !mine) stored = true;
+      });
+      if (stored) { saveState(); renderAll(); }
+    }
     hooks.addComment({ id: cid, author: currentUser(), ...(currentProfile ? { authorId: currentProfile.id } : {}),
       text: `🔒 Release สั่งผลิต แบบ${dn} · ${todo.length} ไฟล์\n${lines.join("\n")}`, photo: null, ...(up.length ? { files: up } : {}), at: Date.now() }, up);
     result = `<div class="rel-res ok">${ico("check-circle")} ล็อกแบบ${escapeHtml(dn)} ${todo.length} ไฟล์แล้ว</div>`;
@@ -18689,7 +18733,7 @@ function openAlertPopup(list, opts = {}) {
         ${isAlert ? `<div class="alert-replies" data-replies></div>` : ""}
         <div class="am2-actions">
           ${isAlert && isChangeAlert(c)
-            ? `<button class="am2-btn am2-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button><button class="am2-btn" data-chg="na">ไม่กระทบ</button>`
+            ? `<button class="am2-btn am2-ack" data-chg="ack">${ico("check-circle")} รับทราบ</button><button class="am2-btn" data-chg="na">ไม่กระทบ</button>`
             : `<button class="am2-btn am2-ack" data-ack>${ico("check-circle")} รับทราบ</button>${isAlert ? `<button class="am2-btn am2-reject" data-reject>ปฏิเสธ</button>` : ""}`}
           <button class="am2-btn am2-open" data-open2>เปิดงาน →</button>
         </div>
