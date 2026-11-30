@@ -9728,7 +9728,7 @@ function findChangeTask(ws, dwg, so, project) {
   const tasks = (ws && ws.tasks) || [], a = chgKey(dwg), s = chgKey(so), p = String(project || "").trim();
   return (a && tasks.find(t => chgKey(taskAvt(t)) === a)) || (s && tasks.find(t => chgKey(t.so) === s)) || (p && tasks.find(t => (t.title || "").trim() === p)) || null;
 }
-function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, sentAt, reqId }) {
+function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, sentAt, reqId, rep }) {
   const ws = root.boards.drawing;
   if (!ws) { toast(`คุณไม่มีสิทธิ์เข้าปฏิทิน “${boardNameOf("drawing")}” — ให้ admin ติ๊กสิทธิ์ให้ก่อน`); return { denied: true }; }
   const { list: depts, hasStruct } = changeTargetDepts(ws);
@@ -9736,7 +9736,7 @@ function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy,
   const reqMeta = { kind: "change", dwgNo: dwg, submitter, salesTeam: sales, at: sentAt || Date.now(), ...(so ? { so } : {}), ...(filedBy ? { filedById: filedBy } : {}) };
   const summary = ["✏️ คำขอแก้ไขแบบ", ...(so ? [`SO: ${so}`] : []), `เลข DWG: ${dwg}`, `ผู้ยื่น: ${submitter}${sales ? ` · Sales: ${sales}` : ""}`].concat(detail ? [detail] : []).join("\n");
   const c = { id: uid("al"), type: "alert", author: submitter, toDept: depts[0].id, toDepts: depts.map(d => d.id), text: summary, photo: photo || null,
-    ...(files && files.length ? { files } : {}), at: Date.now(), ack: false, chg: { reqId: reqId || null, filedBy: filedBy || "", rep: {} } };
+    ...(files && files.length ? { files } : {}), at: Date.now(), ack: false, chg: { reqId: reqId || null, filedBy: filedBy || "", rep: rep && typeof rep === "object" ? rep : {} } };
   let t = findChangeTask(ws, dwg, so, project);
   const attached = !!t;
   if (t) {
@@ -9756,7 +9756,10 @@ function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy,
   const rid = drawRequesterId(reqMeta);
   if (rid && !(t.followers || []).includes(rid)) t.followers = [...(t.followers || []), rid];
   saveState(); renderAll();
-  pushForComment(t, c, "drawing");
+  // a restored alert (recovery) notifies only the departments that haven't answered yet
+  const quiet = new Set(Object.keys(c.chg.rep || {}));
+  const notify = alertDepts(c).filter(id => !quiet.has(id));
+  if (notify.length) pushForComment(t, quiet.size ? { ...c, toDept: notify[0], toDepts: notify } : c, "drawing");
   pushNotify("alert", "✏️ คำขอแก้ไขแบบ", `${t.title} · DWG ${dwg}`, "chg-" + c.id);
   syncChangeRow(c, ws);
   return { boardName: boardNameOf("drawing"), attached, title: t.title, noStruct: !hasStruct };
@@ -10279,28 +10282,52 @@ async function reqImportFiles(row) {
    sending if the sender can) it takes pending kind=change rows. A row is CLAIMED first (pending → imported where still pending) —
    only one app wins, so it is never added twice. Not addable (no departments yet) → the claim is undone and it waits. */
 let _chgImporting = false;
+// ★ 2026-11-30 (bug: request "imported" but its alert gone) — only after the cloud copy has loaded (_cloudReady: an alert put into the
+//   local copy before that is overwritten when the cloud arrives) and only for accounts that may write the calendar (canFull)
 function canAutoImportChanges() {
   const ws = root && root.boards && root.boards.drawing;
-  return !!(ws && currentProfile && (isAdmin() || myDeptIn(ws)));
+  return !!(ws && currentProfile && _cloudReady && canFull() && (isAdmin() || myDeptIn(ws)));
+}
+// answers kept on the request row (replies.rep, by department NAME) → { deptId: reply } on the drawing calendar
+function chgRepFromRow(row) {
+  const ws = root.boards.drawing, rep = (row.replies && row.replies.rep) || {}, out = {};
+  Object.keys(rep).forEach(name => { const d = ((ws && ws.departments) || []).find(x => x.name === name); if (d && rep[name] && rep[name].res) out[d.id] = { ...rep[name] }; });
+  return out;
 }
 async function autoImportChanges() {
   if (_chgImporting || !canAutoImportChanges()) return;
   const sb = getSupabase(); if (!sb) return;
   _chgImporting = true;
   let took = 0;
+  const route = async (row, rep) => {
+    const { files, photo, extra } = await reqImportFiles(row);
+    const result = routeChangeRequest({ reqId: row.id, project: row.project, so: row.so || "", dwg: row.dwg_no, due: row.due_date, detail: (row.detail || "") + extra,
+      submitter: row.submitter, filedBy: row.filed_by || "", sales: row.sales_team || "", photo, files, rep, sentAt: row.created_at ? new Date(row.created_at).getTime() : null });
+    if (!result.denied && files.length) queueUpload(files, null);
+    if (result.noStruct) toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนกโครงสร้าง — เพิ่มที่ ⚙ › แผนก`);
+    return result;
+  };
   try {
     const { data, error } = await sb.from("drawing_requests").select("*").eq("kind", "change").eq("status", "pending").order("created_at", { ascending: true });
-    if (error || !data || !data.length) return;
-    for (const row of data) {
+    for (const row of (!error && data) || []) {
       const { data: got, error: e2 } = await sb.from("drawing_requests").update({ status: "imported", imported_at: new Date().toISOString() }).eq("id", row.id).eq("status", "pending").select("id");
       if (e2 || !got || !got.length) continue;   // another app took it first
-      const { files, photo, extra } = await reqImportFiles(row);
-      const result = routeChangeRequest({ reqId: row.id, project: row.project, so: row.so || "", dwg: row.dwg_no, due: row.due_date, detail: (row.detail || "") + extra,
-        submitter: row.submitter, filedBy: row.filed_by || "", sales: row.sales_team || "", photo, files, sentAt: row.created_at ? new Date(row.created_at).getTime() : null });
+      const result = await route(row);
       if (result.denied) { await sb.from("drawing_requests").update({ status: "pending", imported_at: null }).eq("id", row.id); continue; }
-      if (files.length) queueUpload(files, null);
       took++;
-      if (result.noStruct) toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนกโครงสร้าง — เพิ่มที่ ⚙ › แผนก`);
+    }
+    // ★ recovery: an imported request whose alert is nowhere on the drawing calendar for 2+ minutes (lost before this fix, or a save that
+    //   never reached the cloud) gets its alert back, with the answers already on the row. Claimed by moving imported_at (one app wins).
+    const lost = (await sb.from("drawing_requests").select("*").eq("kind", "change").eq("status", "imported")).data || [];
+    for (const row of lost) {
+      if (findChgAlert(row.id)) continue;
+      const at = row.imported_at || row.created_at;
+      if (!at || Date.now() - new Date(at).getTime() < 120000) continue;
+      const q = sb.from("drawing_requests").update({ imported_at: new Date().toISOString() }).eq("id", row.id).eq("status", "imported");
+      const { data: got } = await (row.imported_at ? q.eq("imported_at", row.imported_at) : q).select("id");
+      if (!got || !got.length) continue;
+      const result = await route(row, chgRepFromRow(row));
+      if (!result.denied) { took++; console.info("change request alert restored:", row.id); }
     }
   } catch (e) { console.warn("auto import change requests:", e); }
   finally {
