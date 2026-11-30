@@ -403,8 +403,19 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .rel-meta { color: var(--text-dim); font-size: 11.5px; }
 .rel-grp + .rel-grp { border-top: 1px solid var(--border); }
 .rel-grp .rel-row { border-top: none; }
-.rel-sheet { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
-.rel-acts { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.rel-list .rel-latest, .rel-list .rel-old, .rel-list .rel-head { display: grid; grid-template-columns: minmax(0, 1fr) 84px 58px 84px 128px; column-gap: 10px; align-items: center; flex-wrap: nowrap; }
+.rel-head { font-size: 11px; font-weight: 600; color: var(--text-dim); background: var(--bg); padding-top: 5px; padding-bottom: 5px; }
+.rel-sheet { font-weight: 700; min-width: 0; word-break: break-word; line-height: 1.35; }
+.rel-c-dept { justify-self: start; }
+.rel-c-date { white-space: nowrap; }
+.rel-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-acts { justify-self: end; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+@media (max-width: 640px) {
+  .rel-list .rel-latest, .rel-list .rel-old { display: flex; flex-wrap: wrap; }
+  .rel-list .rel-head { display: none; }
+  .rel-sheet { flex: 1 1 100%; }
+  .rel-acts { margin-left: auto; }
+}
 .rel-hbtn { border: 1px solid var(--border); background: none; border-radius: 6px; padding: 1px 8px; font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
 .rel-hbtn.on, .rel-hbtn:hover { color: var(--accent); border-color: var(--accent); }
 .rel-hist { background: var(--bg); border-top: 1px dashed var(--border); }
@@ -9916,15 +9927,19 @@ function buildReleaseSection(box, task, hooks) {
   const delBtn = (r) => isAdmin() ? `<button type="button" class="rel-del" data-rel-del="${escapeHtml(r.id)}" title="ลบการล็อกแบบนี้ (admin)">✕</button>` : "";
   function groupHtml(g) {
     const r = g.rows[0], older = g.rows.slice(1), open = histOpen.has(g.key);
+    // ★ 2026-11-30 (owner: ชื่อยาวขึ้น + เป็นระเบียบ) — fixed columns (ใบ · แผนก · Rev · วันที่ · ปุ่ม) aligned on every row; the full name wraps
+    const dt = (x) => escapeHtml(formatDateTH(String(x.released_at).slice(0, 10)));
     return `<div class="rel-grp">
       <div class="rel-row rel-latest">
-        <span class="rel-sheet" title="${escapeHtml(r.file_name || "")}">${escapeHtml(g.sheet)}</span>${deptChip(g.dept)}
+        <span class="rel-sheet" title="${escapeHtml(r.file_name || "")}">${escapeHtml(g.sheet)}</span>
+        <span class="rel-c-dept">${deptChip(g.dept)}</span>
         <span class="rel-rev">Rev.${escapeHtml(r.rev)}</span>
-        <span class="rel-meta">${escapeHtml(formatDateTH(String(r.released_at).slice(0, 10)))}</span>
-        <span class="rel-acts">${openHtml(r, "เปิด")}${older.length ? `<button type="button" class="rel-hbtn${open ? " on" : ""}" data-rel-hist="${escapeHtml(g.key)}">ประวัติ (${older.length})</button>` : ""}${delBtn(r)}</span>
+        <span class="rel-meta rel-c-date" title="${when(r)}">${dt(r)}</span>
+        <span class="rel-acts">${older.length ? `<button type="button" class="rel-hbtn${open ? " on" : ""}" data-rel-hist="${escapeHtml(g.key)}">ประวัติ (${older.length})</button>` : ""}${openHtml(r, "เปิด")}${delBtn(r)}</span>
       </div>
       ${open ? `<div class="rel-hist">${older.map(o => `<div class="rel-row rel-old">
-        <span class="rel-rev">Rev.${escapeHtml(o.rev)}</span><span class="rel-meta">${when(o)} · #${relShort(o.sha256)}</span>
+        <span class="rel-meta rel-who">↳ ${escapeHtml(o.released_name || "—")} · #${relShort(o.sha256)}</span><span></span>
+        <span class="rel-rev">Rev.${escapeHtml(o.rev)}</span><span class="rel-meta rel-c-date" title="${when(o)}">${dt(o)}</span>
         <span class="rel-acts">${openHtml(o, "เปิด")}${delBtn(o)}</span></div>`).join("")}</div>` : ""}
     </div>`;
   }
@@ -9952,7 +9967,7 @@ function buildReleaseSection(box, task, hooks) {
       </div>
       ${result}
       <div class="rel-list">${loading ? `<div class="rel-empty">กำลังโหลด…</div>` : rows && rows.error ? `<div class="rel-empty">${escapeHtml(relErrMsg(rows.error))}</div>`
-        : gs.length ? gs.map(groupHtml).join("") : `<div class="rel-empty">ยังไม่เคยล็อกแบบ</div>`}</div>`;
+        : gs.length ? `<div class="rel-row rel-head"><span>ใบ</span><span>แผนก</span><span>Rev.</span><span>วันที่ล็อก</span><span></span></div>` + gs.map(groupHtml).join("") : `<div class="rel-empty">ยังไม่เคยล็อกแบบ</div>`}</div>`;
     const inp = body.querySelector("[data-rel-file]");
     let mode = "check";
     const pick = (m) => { mode = m; inp.click(); };
