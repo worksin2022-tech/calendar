@@ -11400,13 +11400,17 @@ window.addEventListener("focus", pmoPullOnReturn);
 //   start, every 10 minutes while on screen and on coming back (at most every 2 min); when it changes → a bar "มีเวอร์ชันใหม่" with a
 //   reload button. Never reloads by itself (something may be half typed).
 let _verBase = null, _verAt = 0, _verNew = false;
+// ★ 2026-11-30 (owner: ขึ้นให้โหลดเวอร์ชันใหม่หลายรอบ) — GitHub Pages ETag = "<mtime>-<size>": every push of ANY file rebuilds the site
+//   and changes mtime even when this page didn't change → compare the size part only. The page is cached 10 min (max-age=600),
+//   so the reload button first refreshes the cached copy — otherwise the reload could show the old page and the bar comes back.
+function verKey(v) { const m = /^(?:W\/)?"[0-9a-f]+-([0-9a-f]+)"$/i.exec(v || ""); return m ? m[1] : v; }
 async function checkAppVersion() {
   if (_verNew || !/^https?:$/.test(location.protocol) || document.visibilityState !== "visible") return;
   _verAt = Date.now();
   try {
     const r = await fetch(location.pathname + "?vchk=" + Date.now(), { method: "HEAD", cache: "no-store" });
     if (!r.ok) return;
-    const v = r.headers.get("ETag") || r.headers.get("Last-Modified") || "";
+    const v = verKey(r.headers.get("ETag") || r.headers.get("Last-Modified") || "");
     if (!v) return;
     if (_verBase === null) { _verBase = v; return; }
     if (v !== _verBase) { _verNew = true; showUpdateBar(); }
@@ -11417,7 +11421,11 @@ function showUpdateBar() {
   const bar = document.createElement("div");
   bar.className = "upd-bar"; bar.setAttribute("role", "status");
   bar.innerHTML = `${ico("restore")}<span>มีเวอร์ชันใหม่</span><button type="button">รีโหลด</button>`;
-  bar.querySelector("button").addEventListener("click", () => location.reload());
+  bar.querySelector("button").addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    try { await fetch(location.pathname, { cache: "reload" }); } catch (_) {}
+    location.reload();
+  });
   document.body.appendChild(bar);
 }
 setTimeout(checkAppVersion, 2000);
