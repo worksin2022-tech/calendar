@@ -391,6 +391,8 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .chg-rep-na { color: var(--text-dim); font-weight: 600; }
 .chg-rep-wait { color: var(--danger); font-weight: 600; }
 .chg-rep-doing { color: #b54708; font-weight: 600; }
+.chg-as { margin-left: auto; display: inline-flex; gap: 4px; }
+.chg-as .btn-xs { padding: 2px 8px; font-size: 11.5px; line-height: 1.4; border-radius: 6px; }
 .rel-close { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(247,144,9,.10); display: flex; flex-direction: column; gap: 6px; }
 .rel-close-t { font-size: 12px; font-weight: 700; color: #b54708; }
 .rel-close label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
@@ -9761,21 +9763,25 @@ function chgMyDept(c) { const ws = root.boards.drawing || state, my = myDeptIn(w
    Only done / na count as finished; the request closes when every department is finished. */
 const chgFinal = (r) => !!r && (r.res === "done" || r.res === "na");
 // reply rows "แผนก: กำลังแก้ / ✓ แก้แล้ว Rev.C / — ไม่กระทบ / รอรับทราบ · ชื่อ · เวลา"
-function chgRepsHtml(c) {
+// ★ 2026-11-30 (owner) withBtns (Activity of the job): an ADMIN gets answer buttons on every department still open — answers on behalf
+function chgRepsHtml(c, withBtns) {
   const ws = root.boards.drawing || state, rep = (c.chg && c.chg.rep) || {};
+  const adminBtns = (id, r) => !withBtns || !isAdmin() || c.chg.done || c.rejected || chgFinal(r) ? ""
+    : `<span class="chg-as">${!r ? `<button type="button" class="btn btn-xs" data-chg="ack" data-chg-as="${escapeHtml(id)}">รับทราบ</button>`
+      : `<button type="button" class="btn btn-xs btn-ack" data-chg="done" data-chg-as="${escapeHtml(id)}">แก้แล้ว</button>`}<button type="button" class="btn btn-xs" data-chg="na" data-chg-as="${escapeHtml(id)}">ไม่กระทบ</button></span>`;
   return `<div class="chg-reps">${alertDepts(c).map(id => {
     const d = getDeptIn(ws, id) || { name: id }, r = rep[id];
     const res = !r ? `<span class="chg-rep-wait">${ico("clock")} รอรับทราบ</span>`
       : r.res === "ack" ? `<span class="chg-rep-doing">${ico("edit")} กำลังแก้</span>`
       : r.res === "done" ? `<span class="chg-rep-ok">${ico("check-circle")} แก้แล้ว${r.rev ? " Rev." + escapeHtml(r.rev) : ""}</span>`
       : `<span class="chg-rep-na">— ไม่กระทบ</span>`;
-    return `<div class="chg-rep"><span class="chg-rep-dept">${escapeHtml(d.name)}</span>${res}${r ? `<span class="muted">${escapeHtml(r.by || "—")} · ${escapeHtml(formatDateTimeTH(r.at))}</span>` : ""}</div>`;
+    return `<div class="chg-rep"><span class="chg-rep-dept">${escapeHtml(d.name)}</span>${res}${r ? `<span class="muted">${escapeHtml(r.by || "—")} · ${escapeHtml(formatDateTimeTH(r.at))}</span>` : ""}${adminBtns(id, r)}</div>`;
   }).join("")}</div>`;
 }
 // buttons for MY department at its current stage (Activity of the job)
 function chgBtnsHtml(c) {
   const my = chgMyDept(c), r = my && (c.chg.rep || {})[my];
-  if (!my || c.chg.done || c.rejected || chgFinal(r)) return "";
+  if (isAdmin() || !my || c.chg.done || c.rejected || chgFinal(r)) return "";   // admins use the per-department buttons
   return `<div class="chg-btns">${!r ? `<button type="button" class="btn btn-sm btn-ack" data-chg="ack">${ico("check-circle")} รับทราบ</button>`
     : `<button type="button" class="btn btn-sm btn-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button>`}<button type="button" class="btn btn-sm" data-chg="na">ไม่กระทบ</button></div>`;
 }
@@ -9794,7 +9800,8 @@ function chgSetReply(task, c, deptId, res, rev) {
   c.chg.rep[deptId] = { res, ...(rev ? { rev } : {}), by: currentUser(), ...(currentProfile ? { byId: currentProfile.id } : {}), at };
   if (!Array.isArray(c.acks)) c.acks = [];
   if (currentProfile && !c.acks.some(a => a && a.id === currentProfile.id)) c.acks.push({ id: currentProfile.id, name: currentUser(), at });
-  logActivity(task, res === "ack" ? `✏️ รับทราบคำขอแก้แบบ — กำลังแก้ (${d.name})` : res === "done" ? `✏️ แก้แบบแล้ว${rev ? " Rev." + rev : ""} (${d.name})` : `✏️ ไม่กระทบแบบ (${d.name})`);
+  const behalf = deptId !== myDeptIn(ws) ? ` · ตอบแทนโดย ${currentUser()}` : "";
+  logActivity(task, (res === "ack" ? `✏️ รับทราบคำขอแก้แบบ — กำลังแก้ (${d.name})` : res === "done" ? `✏️ แก้แบบแล้ว${rev ? " Rev." + rev : ""} (${d.name})` : `✏️ ไม่กระทบแบบ (${d.name})`) + behalf);
   if (alertDepts(c).every(id => chgFinal(c.chg.rep[id]))) {
     c.chg.done = true;
     if (!c.ack) { c.ack = true; c.ackBy = currentUser(); c.ackAt = at; }
@@ -9811,7 +9818,8 @@ function wireChgBtns(el, task, c, after) {
   el.querySelectorAll("[data-chg]").forEach(b => b.addEventListener("click", async () => {
     const ans = await chgAsk(b.dataset.chg);
     if (!ans) return;
-    if (chgReply(task, c, b.dataset.chg, ans.rev)) after();
+    const as = b.dataset.chgAs;   // admin answering for that department
+    if (as ? (isAdmin() && chgSetReply(task, c, as, b.dataset.chg, ans.rev)) : chgReply(task, c, b.dataset.chg, ans.rev)) after();
   }));
 }
 // open change alerts of drawing department deptId for the job with this AVT (drawing calendar) — for "แก้ครบแล้ว" when releasing
@@ -13079,7 +13087,7 @@ function openTaskModal(taskId, defaults={}) {
           </div>
           ${quoteHtml(c)}${c.text ? `<div class="ta-alert-text">${mentionTextHtml(c)}</div>` : ""}
           ${attachmentsHtml(c, "ta-photo")}
-          ${isChangeAlert(c) ? chgRepsHtml(c) + chgBtnsHtml(c) : c.rejected
+          ${isChangeAlert(c) ? chgRepsHtml(c, true) + chgBtnsHtml(c) : c.rejected
             ? `<div class="ta-alert-ack" style="color:var(--danger)">${ico("x-circle")} ปฏิเสธโดย ${escapeHtml(c.rejectedBy || "—")}${c.rejectReason ? " — " + escapeHtml(c.rejectReason) : ""} · ${formatDateTimeTH(c.rejectedAt)}</div>`
             : (c.ack ? `<div class="ta-alert-ack">✓ ${escapeHtml(alertAckText(c))}</div>` : "")}
           ${alertIsForMe(c) && !isChangeAlert(c) ? `<div class="ta-alert-btns"><button class="btn btn-sm btn-ack ta-alert-ackbtn" data-ackbtn>✓ รับทราบ</button><button class="btn btn-sm btn-reject" data-rejectbtn>✕ ปฏิเสธ</button></div>` : ""}
