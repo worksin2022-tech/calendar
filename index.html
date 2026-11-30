@@ -384,6 +384,12 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .chg-banner .ico { flex: none; margin-top: 2px; }
 .chg-banner-list { display: flex; flex-direction: column; gap: 2px; }
 .chg-banner-list span { color: var(--text-dim); font-weight: 500; }
+.chg-banner-list { flex: 1; min-width: 0; }
+.chg-banner-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chg-bbs { margin-left: auto; display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.chg-bb { display: inline-flex; align-items: center; gap: 4px; }
+.chg-bb .chg-bb-d { color: var(--danger); font-weight: 700; font-size: 12px; margin-right: 2px; }
+.chg-bb .btn-xs, .chg-as .btn-xs { padding: 2px 9px; font-size: 12px; line-height: 1.5; border-radius: 6px; }
 .chg-reps { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; }
 .chg-rep { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chg-rep-dept { font-weight: 700; min-width: 110px; }
@@ -9767,8 +9773,7 @@ const chgFinal = (r) => !!r && (r.res === "done" || r.res === "na");
 function chgRepsHtml(c, withBtns) {
   const ws = root.boards.drawing || state, rep = (c.chg && c.chg.rep) || {};
   const adminBtns = (id, r) => !withBtns || !isAdmin() || c.chg.done || c.rejected || chgFinal(r) ? ""
-    : `<span class="chg-as">${!r ? `<button type="button" class="btn btn-xs" data-chg="ack" data-chg-as="${escapeHtml(id)}">รับทราบ</button>`
-      : `<button type="button" class="btn btn-xs btn-ack" data-chg="done" data-chg-as="${escapeHtml(id)}">แก้แล้ว</button>`}<button type="button" class="btn btn-xs" data-chg="na" data-chg-as="${escapeHtml(id)}">ไม่กระทบ</button></span>`;
+    : `<span class="chg-as">${!r ? `<button type="button" class="btn btn-xs" data-chg="ack" data-chg-as="${escapeHtml(id)}">รับทราบ</button>` : ""}<button type="button" class="btn btn-xs btn-ack" data-chg="done" data-chg-as="${escapeHtml(id)}">แก้แล้ว</button><button type="button" class="btn btn-xs" data-chg="na" data-chg-as="${escapeHtml(id)}">ไม่กระทบ</button></span>`;
   return `<div class="chg-reps">${alertDepts(c).map(id => {
     const d = getDeptIn(ws, id) || { name: id }, r = rep[id];
     const res = !r ? `<span class="chg-rep-wait">${ico("clock")} รอรับทราบ</span>`
@@ -9782,8 +9787,8 @@ function chgRepsHtml(c, withBtns) {
 function chgBtnsHtml(c) {
   const my = chgMyDept(c), r = my && (c.chg.rep || {})[my];
   if (isAdmin() || !my || c.chg.done || c.rejected || chgFinal(r)) return "";   // admins use the per-department buttons
-  return `<div class="chg-btns">${!r ? `<button type="button" class="btn btn-sm btn-ack" data-chg="ack">${ico("check-circle")} รับทราบ</button>`
-    : `<button type="button" class="btn btn-sm btn-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button>`}<button type="button" class="btn btn-sm" data-chg="na">ไม่กระทบ</button></div>`;
+  // ★ 2026-11-30 แก้แล้ว is offered before รับทราบ too (already fixed by the time it was seen)
+  return `<div class="chg-btns">${!r ? `<button type="button" class="btn btn-sm" data-chg="ack">รับทราบ</button>` : ""}<button type="button" class="btn btn-sm btn-ack" data-chg="done">${ico("check-circle")} แก้แล้ว</button><button type="button" class="btn btn-sm" data-chg="na">ไม่กระทบ</button></div>`;
 }
 async function chgAsk(res) {
   if (res !== "done") return { rev: "" };
@@ -9855,7 +9860,7 @@ async function refreshOpenChanges() {
     if (sig === _openChangesSig) return;
     _openChangesSig = sig; _openChanges = data || [];
     renderAll();
-    document.querySelectorAll("[data-chg-banner]").forEach(el => { el.innerHTML = chgBannerHtml({ avt: el.dataset.avt, so: el.dataset.so }); });   // a job popup that is open
+    document.querySelectorAll("[data-chg-banner]").forEach(el => { if (el._chgPaint) el._chgPaint(); else el.innerHTML = chgBannerHtml({ avt: el.dataset.avt, so: el.dataset.so }); });   // a job popup that is open
   } catch (_) {}
 }
 setInterval(() => { if (document.visibilityState === "visible") refreshOpenChanges(); }, 300000);
@@ -9884,6 +9889,44 @@ function chgBannerHtml(t) {
   if (!rows.length) return "";
   return `<div class="chg-banner">${ico("alert")}<div class="chg-banner-list">${rows.map(r =>
     `<div>${escapeHtml(openChangeLabel(r))}${r.detail ? ` <span>— ${escapeHtml(String(r.detail).split("\n")[0].slice(0, 120))}</span>` : ""}</div>`).join("")}</div></div>`;
+}
+/* ★ 2026-11-30 (owner: ปุ่มแก้แล้วไม่ขึ้น / หาไม่เจอ) — the answer buttons also sit in the red banner at the top of the job popup:
+   my department (an admin: every department still open). Before รับทราบ: รับทราบ · แก้แล้ว · ไม่กระทบ; กำลังแก้: แก้แล้ว · ไม่กระทบ.
+   The banner comes from drawing_requests; the answer goes on the change alert (c.chg.reqId) on the drawing calendar. */
+function findChgAlert(reqId) {
+  const ws = root.boards.drawing; if (!ws || !reqId) return null;
+  for (const t of ws.tasks || []) for (const c of t.comments || []) if (isChangeAlert(c) && c.chg.reqId === reqId) return { task: t, c };
+  return null;
+}
+function paintChgBanner(el, task, hooks) {
+  const rows = openChangesFor({ avt: el.dataset.avt || taskAvt(task), so: el.dataset.so || task.so });
+  if (!rows.length) { el.innerHTML = ""; return; }
+  const ws = root.boards.drawing;
+  const short = (id) => String((getDeptIn(ws, id) || { name: id }).name).replace(/^เขียนแบบ\s*/, "");
+  const btn = (i, id, res, label, cls) => `<button type="button" class="btn btn-xs${cls ? " " + cls : ""}" data-cb="${i}" data-cb-dept="${escapeHtml(id)}" data-cb-res="${res}">${label}</button>`;
+  const hits = rows.map(r => findChgAlert(r.id));
+  el.innerHTML = `<div class="chg-banner">${ico("alert")}<div class="chg-banner-list">${rows.map((r, i) => {
+    const h = hits[i], c = h && h.c;
+    let btns = "";
+    if (c && !c.chg.done && !c.rejected) {
+      const ids = isAdmin() ? alertDepts(c) : [chgMyDept(c)].filter(Boolean);
+      btns = ids.map(id => { const rp = (c.chg.rep || {})[id]; if (chgFinal(rp)) return "";
+        return `<span class="chg-bb">${isAdmin() && ids.length > 1 ? `<span class="chg-bb-d">${escapeHtml(short(id))}</span>` : ""}${!rp ? btn(i, id, "ack", "รับทราบ") : ""}${btn(i, id, "done", "แก้แล้ว", "btn-ack")}${btn(i, id, "na", "ไม่กระทบ")}</span>`; }).join("");
+    }
+    return `<div class="chg-banner-row"><div>${escapeHtml(openChangeLabel(r))}${r.detail ? ` <span>— ${escapeHtml(String(r.detail).split("\n")[0].slice(0, 120))}</span>` : ""}</div>${btns ? `<div class="chg-bbs">${btns}</div>` : ""}</div>`;
+  }).join("")}</div></div>`;
+  el.querySelectorAll("[data-cb]").forEach(b => b.addEventListener("click", async () => {
+    const h = hits[+b.dataset.cb]; if (!h) return;
+    const res = b.dataset.cbRes, dept = b.dataset.cbDept;
+    if (!isAdmin() && dept !== chgMyDept(h.c)) return;
+    const ans = await chgAsk(res); if (!ans) return;
+    // the alert may be on THIS job (popup copy → saved with the popup) or on the job on the drawing calendar
+    const mine = h.task.id === task.id && root.activeBoard === "drawing";
+    const c = mine ? (task.comments || []).find(x => x.id === h.c.id) : h.c;
+    if (!c || !chgSetReply(mine ? task : h.task, c, dept, res, ans.rev)) return;
+    if (mine) hooks.persist(); else { saveState(); renderAll(); }
+    toast(res === "ack" ? "รับทราบแล้ว — กำลังแก้" : res === "done" ? `บันทึกแก้แล้ว${ans.rev ? " Rev." + ans.rev : ""}` : "บันทึกไม่กระทบแล้ว");
+  }));
 }
 
 /* ---------- ★ 2026-11-29 ล็อกแบบตอนสั่งผลิต (Release · supabase-slice19-release.sql) ----------
@@ -11978,6 +12021,9 @@ function openTaskModal(taskId, defaults={}) {
   modal.querySelector("[data-more]")?.addEventListener("toggle", () => requestAnimationFrame(fitDesc));
   requestAnimationFrame(fitDesc);
 
+  // ★ 2026-11-30 answer buttons in the red "แก้แบบ" banner (repainted whenever the open change requests change)
+  const chgBan = modal.querySelector("[data-chg-banner]");
+  if (chgBan) { chgBan._chgPaint = () => paintChgBanner(chgBan, task, { persist: () => { persistComments(); renderFeed(); } }); chgBan._chgPaint(); }
   // ★ 2026-11-29 แบบที่สั่งผลิต (ล็อกแบบ) — the PDF goes into this popup's task copy like a composer comment
   const relBox = modal.querySelector("[data-rel]");
   if (relBox) buildReleaseSection(relBox, task, {
