@@ -9840,7 +9840,7 @@ function openChangeWaiting(r) {   // department names still to answer ([] + pend
 }
 function openChangeLabel(r) {
   const w = openChangeWaiting(r);
-  return r.status === "pending" || !w.length ? "รอทีมเขียนแบบรับ" : "รอแก้แบบ: " + w.join(", ");
+  return r.status === "pending" || !w.length ? "รอแก้แบบ" : "รอแก้แบบ: " + w.join(", ");
 }
 function chgChipHtml(t) {
   const rows = openChangesFor(t);
@@ -10128,7 +10128,7 @@ async function fetchPendingDrawingRequests() {
   if (!sb) { toast("โหลด Supabase ไม่สำเร็จ — เช็คอินเทอร์เน็ต/การตั้งค่า"); return null; }
   const { data, error } = await sb.from("drawing_requests").select("*").eq("status", "pending").order("created_at", { ascending: true });
   if (error) { toast("ดึงคำขอไม่สำเร็จ: " + error.message); return null; }
-  return data || [];
+  return (data || []).filter(r => r.kind !== "change");   // ★ 2026-11-30 change requests are taken in automatically (autoImportChanges)
 }
 // refresh the sidebar badge with the current pending count (fire-and-forget; safe to call anytime)
 async function refreshImportBadge() {
@@ -10151,6 +10151,60 @@ function reqFilesHtml(row) {
   return (imgs.length ? `<div class="att-imgs">${imgs.map(f => `<img class="alert-photo" src="${escapeHtml(f.url)}" alt="${escapeHtml(f.name || "")}" loading="lazy">`).join("")}</div>` : "")
     + (docs.length ? `<div class="att-files">${docs.map(f => `<a class="att-file" href="${escapeHtml(f.url)}" target="_blank" rel="noopener">${fileIcon(f.name)}<span class="att-fname">${escapeHtml(f.name || "ไฟล์")}</span>${f.size ? `<span class="att-fsize">${fmtBytes(f.size)}</span>` : ""}</a>`).join("")}</div>` : "");
 }
+// a queued request's files → task attachments: several files (slice 10) are copied into Google Drive like any other file.
+// No Drive / a file can't be fetched → its link goes into the request text instead (nothing is lost).
+async function reqImportFiles(row) {
+  const rf = reqFiles(row);
+  let files = [], photo = rf.length ? null : (row.photo_url || null), extra = "";
+  if (rf.length && driveConfigured()) {
+    const items = [], failed = [];
+    for (const f of rf) {
+      try { const b = await (await fetch(f.url)).blob(); items.push({ isImage: false, name: f.name || "ไฟล์", mime: f.mime || b.type, file: b }); }
+      catch (_) { failed.push(f); }
+    }
+    files = pendingEntries(items, `คำขอแบบ · ${row.project}`);
+    if (failed.length) extra = "\nไฟล์แนบ: " + failed.map(f => `${f.name} ${f.url}`).join(" · ");
+  } else if (rf.length) {
+    photo = (rf.find(f => /^image\//.test(f.mime || "")) || {}).url || null;
+    extra = "\nไฟล์แนบ: " + rf.map(f => `${f.name} ${f.url}`).join(" · ");
+  }
+  return { files, photo, extra };
+}
+/* ★ 2026-11-30 (owner: ยื่นแก้แบบไม่ต้องให้ดึงคำขอจากฟอร์ม) — a change request goes into the drawing calendar by itself. Sales usually can't
+   write that calendar, so the app of a drafter / admin who has it open does it: every minute (and when the app opens, and right after
+   sending if the sender can) it takes pending kind=change rows. A row is CLAIMED first (pending → imported where still pending) —
+   only one app wins, so it is never added twice. Not addable (no departments yet) → the claim is undone and it waits. */
+let _chgImporting = false;
+function canAutoImportChanges() {
+  const ws = root && root.boards && root.boards.drawing;
+  return !!(ws && currentProfile && (isAdmin() || myDeptIn(ws)));
+}
+async function autoImportChanges() {
+  if (_chgImporting || !canAutoImportChanges()) return;
+  const sb = getSupabase(); if (!sb) return;
+  _chgImporting = true;
+  let took = 0;
+  try {
+    const { data, error } = await sb.from("drawing_requests").select("*").eq("kind", "change").eq("status", "pending").order("created_at", { ascending: true });
+    if (error || !data || !data.length) return;
+    for (const row of data) {
+      const { data: got, error: e2 } = await sb.from("drawing_requests").update({ status: "imported", imported_at: new Date().toISOString() }).eq("id", row.id).eq("status", "pending").select("id");
+      if (e2 || !got || !got.length) continue;   // another app took it first
+      const { files, photo, extra } = await reqImportFiles(row);
+      const result = routeChangeRequest({ reqId: row.id, project: row.project, so: row.so || "", dwg: row.dwg_no, due: row.due_date, detail: (row.detail || "") + extra,
+        submitter: row.submitter, filedBy: row.filed_by || "", sales: row.sales_team || "", photo, files, sentAt: row.created_at ? new Date(row.created_at).getTime() : null });
+      if (result.denied) { await sb.from("drawing_requests").update({ status: "pending", imported_at: null }).eq("id", row.id); continue; }
+      if (files.length) queueUpload(files, null);
+      took++;
+      if (result.noStruct) toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนกโครงสร้าง — เพิ่มที่ ⚙ › แผนก`);
+    }
+  } catch (e) { console.warn("auto import change requests:", e); }
+  finally {
+    _chgImporting = false;
+    if (took) refreshOpenChanges();
+  }
+}
+setInterval(() => { if (document.visibilityState === "visible") autoImportChanges(); }, 60000);
 async function openImportRequestsModal() {
   const overlay = document.createElement("div");
   overlay.className = "overlay alert-overlay";
@@ -10200,22 +10254,7 @@ async function openImportRequestsModal() {
     card.querySelectorAll(".alert-photo").forEach(ph => ph.addEventListener("click", () => openPhotoLightbox(ph.src)));
     const resolveCard = () => { card.remove(); const left = listEl.querySelectorAll(".alert-card").length; countEl.textContent = left; if (!left) listEl.innerHTML = `<div class="dr-import-loading">ไม่มีคำขอใหม่ค้างอยู่</div>`; };
     card.querySelector("[data-import]").addEventListener("click", async () => {
-      // several files (slice 10): copy them into Google Drive → attached to the task like any other file.
-      // No Drive / a file can't be fetched → its link goes into the request text instead (nothing is lost).
-      const rf = reqFiles(row);
-      let files = [], photo = rf.length ? null : (row.photo_url || null), extra = "";
-      if (rf.length && driveConfigured()) {
-        const items = [], failed = [];
-        for (const f of rf) {
-          try { const b = await (await fetch(f.url)).blob(); items.push({ isImage: false, name: f.name || "ไฟล์", mime: f.mime || b.type, file: b }); }
-          catch (_) { failed.push(f); }
-        }
-        files = pendingEntries(items, `คำขอแบบ · ${row.project}`);
-        if (failed.length) extra = "\nไฟล์แนบ: " + failed.map(f => `${f.name} ${f.url}`).join(" · ");
-      } else if (rf.length) {
-        photo = (rf.find(f => /^image\//.test(f.mime || "")) || {}).url || null;
-        extra = "\nไฟล์แนบ: " + rf.map(f => `${f.name} ${f.url}`).join(" · ");
-      }
+      const { files, photo, extra } = await reqImportFiles(row);
       const route = row.kind === "change" ? routeChangeRequest : routeDrawingRequest;
       const result = route({ kind: row.kind, reqId: row.id, want: reqWant(row), project: row.project, so: row.so || "", dwg: row.dwg_no, due: row.due_date, detail: (row.detail || "") + extra, submitter: row.submitter, filedBy: row.filed_by || "", sales: row.sales_team || "", photo, files, imported: true, sentAt: row.created_at ? new Date(row.created_at).getTime() : null });
       if (!result.denied && files.length) queueUpload(files, null);
@@ -11623,7 +11662,7 @@ function openDrawRequestModal(edit) {
       if (error && payload.kind === "change" && /kind/i.test(error.message || "")) throw new Error("ยังเปิดใช้ “แก้ไขแบบ” ไม่ได้ — ให้ admin รัน supabase-slice18-change.sql ก่อน");
       if (error) throw error;
       toast(edit ? `ยื่นคำขอ “${project}” ใหม่แล้ว` : payload.kind === "change" ? `ส่งคำขอแก้ไขแบบ “${project}” แล้ว — แจ้งทุกแผนกเขียนแบบ` : `ส่งคำขอเขียนแบบ “${project}” แล้ว — ทีมเขียนแบบจะรับเข้าปฏิทิน`);
-      if (payload.kind === "change") refreshOpenChanges();
+      if (payload.kind === "change") { refreshOpenChanges(); autoImportChanges(); }
       refreshImportBadge();
       if (edit) refreshMyRejected();
       close();
@@ -19911,6 +19950,7 @@ async function startApp() {
   refreshPushSub();
   refreshImportBadge();   // fire-and-forget: check for pending online drawing requests (Supabase)
   refreshOpenChanges();   // ★ 2026-11-29 open change requests → "แก้แบบ" tag on jobs
+  autoImportChanges();    // ★ 2026-11-30 change requests go into the drawing calendar by themselves (drafters / admins)
   setTimeout(() => refreshMyRejected(true), 2500);   // ★ 2026-11-17 my drawing requests that were rejected
   if (!window._rejVis) { window._rejVis = true; document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshMyRejected(true); }); }
   refreshPmoBadge(); setTimeout(flushPmoOutbox, 4000); setTimeout(pullPmoComments, 6000); setTimeout(pullPmoState, 7000);   // PMO bot: jobs waiting · queued commands · PMO comments · PMO ticks
