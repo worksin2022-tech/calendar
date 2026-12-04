@@ -1855,10 +1855,16 @@ html, body { touch-action: manipulation; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ac-item:hover, .ac-item.active { background:var(--accent); color:var(--t-ffffff, #fff); }
+.ac-item .ac-sub { margin-left: 8px; font-size: 11.5px; color: var(--text-faint); }
+.ac-item.ac-dim { color: var(--text-dim); }
+.ac-item:hover .ac-sub, .ac-item.active .ac-sub, .ac-item.ac-dim:hover, .ac-item.ac-dim.active { color: inherit; opacity: .85; }
 
 /* drawing request form (ยื่นขอแบบ) */
 .dr-modal { max-width: 560px; width: 94%; }
 .dr-req { color:var(--danger); }
+.dr-cabs { display: flex; flex-direction: column; gap: 6px; }
+.dr-cab-row { display: flex; gap: 6px; align-items: center; }
+.dr-cab-row input { flex: 1; min-width: 0; }
 .dr-seg { display: inline-flex; border:1px solid var(--border-strong); border-radius:8px; overflow: hidden; }
 .dr-seg button { border:none; background:var(--b-ffffff, #fff); padding: 8px 14px; font-size: 13px; font-weight: 600; color:var(--text-dim); cursor: pointer; white-space: nowrap; }
 .dr-seg button + button { border-left:1px solid var(--border-strong); }
@@ -1877,6 +1883,59 @@ html, body { touch-action: manipulation; }
 .dr-modal [data-act="attach"], .dr-modal [data-act="attach-file"] { border-style: dashed; border-radius: 11px; padding: 9px 14px; }
 .dr-modal [data-act="submit"] { border: none; border-radius: 11px; padding: 10px 22px; font-weight: 800; background: linear-gradient(135deg, var(--accent), #a78bfa); box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
 .dr-attach-hint { display: block; font-size: 12px; font-weight: 600; color:var(--t-027a48, #027a48); margin-top: 4px; }
+/* ★ 2026-12-04 (owner: เลือกแบบ C2) — strip "1 ขออะไร · 2 ส่งถึงแผนก" on top, then job info (left) · cabinets + files (right) */
+.modal.dr-modal { max-width: 860px; width: 94%; }
+.dr-modal .modal-body { padding: 0; }
+.dr-modal .dr-rej-why { margin: 14px 20px 0; }
+.dr-strip { display: grid; grid-template-columns: 1fr 1fr; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--panel)), var(--panel)); border-bottom: 1px solid var(--border); }
+.dr-q { padding: 14px 20px 16px; min-width: 0; }
+.dr-q + .dr-q { border-left: 1px solid color-mix(in srgb, var(--accent) 14%, var(--border)); }
+.dr-qh { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; margin-bottom: 10px; }
+.dr-qn { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.dr-qm { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--accent); }
+.dr-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dr-opt { display: flex; align-items: center; gap: 9px; padding: 10px 11px; border: 1.5px solid var(--border); border-radius: 11px; background: var(--panel); font: inherit; font-weight: 700; font-size: 13.5px; color: var(--text); text-align: left; cursor: pointer; min-width: 0; }
+.dr-opt small { display: block; font-weight: 500; font-size: 11.5px; color: var(--text-dim); margin-top: 1px; }
+.dr-opt:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.dr-mk { flex: 0 0 18px; height: 18px; border: 2px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; color: #fff; box-sizing: border-box; }
+.dr-mk.r { border-radius: 50%; }
+.dr-mk.c { border-radius: 5px; }
+.dr-mk .ico { width: 12px; height: 12px; stroke-width: 3.5; opacity: 0; }
+.dr-opt.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
+.dr-opt.active small { color: color-mix(in srgb, var(--accent) 75%, var(--text)); }
+.dr-opt.active .dr-mk { border-color: var(--accent); }
+.dr-opt.active .dr-mk.r { box-shadow: inset 0 0 0 3px var(--panel); background: var(--accent); }
+.dr-opt.active .dr-mk.c { background: var(--accent); }
+.dr-opt.active .dr-mk .ico { opacity: 1; }
+.dr-opt:disabled { cursor: default; opacity: .45; }
+.dr-opt.active:disabled { opacity: .9; }
+.dr-body2 { display: grid; grid-template-columns: 1fr 300px; }
+.dr-main { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dr-main .field { margin: 0; min-width: 0; }
+.dr-side { padding: 18px; background: var(--bg); border-left: 1px solid var(--border); min-width: 0; }
+.dr-side-sec + .dr-side-sec { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.dr-side-h { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; font-weight: 800; margin-bottom: 10px; }
+.dr-cnt { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 20px; padding: 1px 9px; font-size: 12px; font-weight: 800; }
+.dr-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dr-modal .dr-body2 input[type=text], .dr-modal .dr-body2 select, .dr-modal .dr-body2 textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--panel); padding: 9px 12px; min-height: 40px; font-size: 14px; }
+.dr-modal .dr-body2 input[type=text]:focus, .dr-modal .dr-body2 select:focus, .dr-modal .dr-body2 textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); outline: none; }
+.dr-modal .dr-body2 textarea { min-height: 76px; resize: vertical; }
+.dr-modal .dr-body2 .datefield { border-radius: 9px; min-height: 40px; box-sizing: border-box; }
+.dr-modal .dr-body2 .datefield-input { padding: 9px 12px; }
+.dr-modal .dr-side .dr-cab-row input[type=text] { min-height: 36px; padding: 7px 10px; }
+.dr-cab-row { gap: 8px; }
+.dr-cab-row .btn { padding: 4px 6px; }
+.dr-cab-no { flex: 0 0 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 11.5px; font-weight: 800; }
+.dr-modal .add-sub-btn { display: block; width: 100%; margin-top: 2px; padding: 7px; text-align: center; font-weight: 700; border: 1.5px dashed color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 9px; }
+.dr-modal .add-sub-btn:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.dr-modal [data-act="attach"], .dr-modal [data-act="attach-file"] { padding: 7px 12px; }
+.dr-who { margin-right: auto; font-size: 12.5px; color: var(--text-dim); }
+@media (max-width: 720px) {
+  .dr-strip, .dr-body2 { grid-template-columns: 1fr; }
+  .dr-q + .dr-q { border-left: none; border-top: 1px solid color-mix(in srgb, var(--accent) 14%, var(--border)); }
+  .dr-side { border-left: none; border-top: 1px solid var(--border); }
+}
+@media (max-width: 480px) { .dr-grid2 { grid-template-columns: 1fr; } }
 /* ยื่นขอแบบ + ดึงคำขอ: small, side by side on one row */
 #sbReqSection { flex-direction: row; gap: 6px; }
 #sbReqSection .btn { flex: 1 1 auto; min-width: 0; justify-content: center; gap: 5px; padding: 5px 8px; font-size: 12px; white-space: nowrap; }
@@ -9574,11 +9633,13 @@ function attachAutocomplete(input, getItems, opts = {}) {
   }
   function open() {
     const q = input.value.trim().toLowerCase();
-    const all = (getItems() || []).filter(Boolean);
-    items = q ? all.filter(s => s.toLowerCase().includes(q)) : all;
+    // ★ 2026-12-04 an item may be { v, sub, find }: v goes in the box, sub is shown dim beside it, find = extra searchable text
+    const all = (getItems() || []).filter(Boolean).map(s => typeof s === "string" ? { v: s, find: s.toLowerCase() } : s);
+    const qk = q.replace(/[\s\-_/.]/g, "");
+    items = q ? all.filter(s => (s.find || s.v.toLowerCase()).includes(q) || (qk && (s.find || "").includes(qk))) : all;
     if (!items.length) { close(); return; }
     if (!pop) { pop = document.createElement("div"); pop.className = "ac-pop"; document.body.appendChild(pop); document.addEventListener("mousedown", onDoc, true); window.addEventListener("resize", close); }
-    pop.innerHTML = items.slice(0, 50).map(s => `<button type="button" class="ac-item">${escapeHtml(s)}</button>`).join("");
+    pop.innerHTML = items.slice(0, 50).map(s => `<button type="button" class="ac-item${s.dim ? " ac-dim" : ""}">${escapeHtml(s.v)}${s.sub ? `<span class="ac-sub">${escapeHtml(s.sub)}</span>` : ""}</button>`).join("");
     active = -1;
     place();
     [...pop.children].forEach((b, i) => {
@@ -9588,10 +9649,10 @@ function attachAutocomplete(input, getItems, opts = {}) {
   }
   function pick(i) {
     if (i < 0 || i >= items.length) return;
-    input.value = items[i];
+    input.value = items[i].v;
     input.dispatchEvent(new Event("input"));
     close();
-    if (opts.onPick) opts.onPick(items[i]);
+    if (opts.onPick) opts.onPick(items[i].v);
   }
   input.addEventListener("focus", open);
   input.addEventListener("input", open);
@@ -9732,13 +9793,16 @@ function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, f
 const CHG_STRUCT_RE = /โครงสร้าง|structure/i;
 const CHG_CIRCUIT_RE = /วงจร|ไฟฟ้า|circuit|electric/i;
 function chgKey(v) { return String(v || "").toUpperCase().replace(/[\s\-_/.]/g, ""); }
+// ★ 2026-12-04 (owner: เขียนแบบโครงสร้างยังไม่ได้มาใช้แอป ล็อกไว้ก่อน ใช้แค่เขียนแบบวงจร) — true = requests go to the circuit
+//   department only: the form can't pick โครงสร้าง and change requests skip it. Set to false to open โครงสร้าง again.
+const STRUCT_DRAW_OFF = true;
 function changeTargetDepts(ws) {
   const depts = (ws && ws.departments) || [];
   const st = depts.filter(d => CHG_STRUCT_RE.test(d.name || ""));
   let ci = depts.filter(d => !st.includes(d) && CHG_CIRCUIT_RE.test(d.name || ""));
   if (!ci.length) ci = depts.filter(d => !st.includes(d) && /เขียนแบบ|ออกแบบ|drawing|design/i.test(d.name || "")).slice(0, 1);
   if (!ci.length) ci = depts.filter(d => !st.includes(d)).slice(0, 1);
-  return { list: [...st, ...ci], hasStruct: st.length > 0 };
+  return { list: [...(STRUCT_DRAW_OFF ? [] : st), ...ci], hasStruct: STRUCT_DRAW_OFF || st.length > 0 };
 }
 // roles chosen on the request form ("structure" / "circuit") → departments of the drawing calendar
 function deptsForRoles(ws, roles) {
@@ -9758,16 +9822,27 @@ function findChangeTask(ws, dwg, so, project) {
   const tasks = (ws && ws.tasks) || [], a = chgKey(dwg), s = chgKey(so), p = String(project || "").trim();
   return (a && tasks.find(t => chgKey(taskAvt(t)) === a)) || (s && tasks.find(t => chgKey(t.so) === s)) || (p && tasks.find(t => (t.title || "").trim() === p)) || null;
 }
+// ★ 2026-11-30 (owner: ช่วงเสนอราคามีแต่แบบโครงสร้าง วงจรยังไม่เริ่ม) — the job already has a โครงสร้าง stage → only the
+//   departments on the job (วงจร joins once it's requested). No job / no โครงสร้าง stage (old jobs) → every department, as before.
+//   Shared by routeChangeRequest and the request form's preview (2026-12-04 owner: ฝ่ายขายเข้าปฏิทินเขียนแบบได้ → show who gets it).
+function changeRouteDepts(allDepts, t) {
+  const stDepts = allDepts.filter(d => CHG_STRUCT_RE.test(d.name || ""));
+  return t && stDepts.some(d => taskStage(t, d.id)) ? allDepts.filter(d => stDepts.includes(d) || taskStage(t, d.id)) : allDepts;
+}
+// the roles ("structure" / "circuit") a change request for this AVT / SO / project would reach — null = can't tell (no drawing calendar)
+function changeRouteRoles(dwg, so, project) {
+  const ws = root.boards && root.boards.drawing; if (!ws) return null;
+  const all = changeTargetDepts(ws).list; if (!all.length) return null;
+  const ds = changeRouteDepts(all, findChangeTask(ws, dwg, so, project));
+  return [...(ds.some(d => CHG_STRUCT_RE.test(d.name || "")) ? ["structure"] : []), ...(ds.some(d => !CHG_STRUCT_RE.test(d.name || "")) ? ["circuit"] : [])];
+}
 function routeChangeRequest({ project, so, dwg, due, detail, submitter, filedBy, sales, photo, files, driveFolderId, sentAt, reqId, rep }) {
   const ws = root.boards.drawing;
   if (!ws) { toast(`คุณไม่มีสิทธิ์เข้าปฏิทิน “${boardNameOf("drawing")}” — ให้ admin ติ๊กสิทธิ์ให้ก่อน`); return { denied: true }; }
   const { list: allDepts, hasStruct } = changeTargetDepts(ws);
   if (!allDepts.length) { toast(`ปฏิทิน “${boardNameOf("drawing")}” ยังไม่มีแผนก — เพิ่มที่ ⚙ › แผนก ก่อน`); return { denied: true }; }
   let t = findChangeTask(ws, dwg, so, project);
-  // ★ 2026-11-30 (owner: ช่วงเสนอราคามีแต่แบบโครงสร้าง วงจรยังไม่เริ่ม) — the job already has a โครงสร้าง stage → only the
-  //   departments on the job (วงจร joins once it's requested). No job / no โครงสร้าง stage (old jobs) → every department, as before
-  const stDepts = allDepts.filter(d => CHG_STRUCT_RE.test(d.name || ""));
-  const depts = t && stDepts.some(d => taskStage(t, d.id)) ? allDepts.filter(d => stDepts.includes(d) || taskStage(t, d.id)) : allDepts;
+  const depts = changeRouteDepts(allDepts, t);
   const reqMeta = { kind: "change", dwgNo: dwg, submitter, salesTeam: sales, at: sentAt || Date.now(), ...(so ? { so } : {}), ...(filedBy ? { filedById: filedBy } : {}) };
   const summary = ["✏️ คำขอแก้ไขแบบ", ...(so ? [`SO: ${so}`] : []), `เลข DWG: ${dwg}`, `ผู้ยื่น: ${submitter}${sales ? ` · Sales: ${sales}` : ""}`].concat(detail ? [detail] : []).join("\n");
   const c = { id: uid("al"), type: "alert", author: submitter, toDept: depts[0].id, toDepts: depts.map(d => d.id), text: summary, photo: photo || null,
@@ -11625,50 +11700,56 @@ function openDrawRequestModal(edit) {
       </div>
       <div class="modal-body">
         ${edit ? (() => { const r = rejParts(edit); return `<div class="am2-res rej dr-rej-why">${ico("x-circle")} ${r.by ? "ปฏิเสธโดย " + escapeHtml(r.by) + " — " : ""}${r.why ? escapeHtml(r.why) : "ไม่ระบุเหตุผล"}</div>`; })() : ""}
-        <div class="field">
-          <label>ประเภทแบบ</label>
-          <div class="dr-seg" data-kind>
-            <button type="button" data-k="structure" class="active">ขอแบบใหม่</button>
-            <button type="button" data-k="change">แก้ไขแบบ (งานเดิม)</button>
+        <div class="dr-strip">
+          <div class="dr-q"><div class="dr-qh"><span class="dr-qn">1</span>ขออะไร</div>
+            <div class="dr-opts" data-kind>
+              <button type="button" class="dr-opt active" data-k="structure"><span class="dr-mk r"></span><span>ขอแบบใหม่<small>งานใหม่ ยังไม่มีแบบ</small></span></button>
+              <button type="button" class="dr-opt" data-k="change"><span class="dr-mk r"></span><span>แก้ไขแบบ<small>งานเดิม มีแบบแล้ว</small></span></button>
+            </div>
+            <span data-kind-hint hidden></span></div>
+          <div class="dr-q"><div class="dr-qh"><span class="dr-qn">2</span>ส่งถึงแผนก <span class="dr-req">*</span><span class="dr-qm" data-want-m></span></div>
+            <div class="dr-opts" data-want>
+              <button type="button" class="dr-opt" data-w="structure"><span class="dr-mk c">${ico("check")}</span><span>โครงสร้าง</span></button>
+              <button type="button" class="dr-opt" data-w="circuit"><span class="dr-mk c">${ico("check")}</span><span>วงจรไฟฟ้า</span></button>
+            </div></div>
+        </div>
+        <div class="dr-body2">
+          <div class="dr-main">
+            <div class="field"><label>โครงการ <span class="dr-req">*</span></label>
+              <input type="text" data-f="project" autocomplete="off" />
+              <span class="dr-attach-hint" data-attach-hint hidden></span></div>
+            <div class="dr-grid2">
+              <div class="field"><label>เลข DWG <span class="dr-req">*</span></label><input type="text" data-f="dwg" autocomplete="off" /></div>
+              <div class="field"><label>SO</label><input type="text" data-f="so" autocomplete="off" /></div>
+            </div>
+            <div class="dr-grid2">
+              <div class="field"><label>วันที่ต้องการให้จบ <span class="dr-req">*</span></label><div data-df="due"></div><span class="settings-toggle-sub">ไม่ต่ำกว่า 2 วันทำการ (ไม่นับเสาร์-อาทิตย์)</span></div>
+              <div class="field"><label>ทีม Sales</label><select data-f="sales">${salesOptionsHtml(edit ? edit.sales_team || "" : "")}</select></div>
+            </div>
+            <div class="field"><label data-detail-label>รายละเอียดเพิ่มเติม</label><textarea data-f="detail" placeholder="เช่น รุ่นอุปกรณ์ ข้อกำหนดพิเศษ"></textarea></div>
           </div>
-          <span class="settings-toggle-sub" data-kind-hint></span>
-        </div>
-        <div class="field">
-          <label>ส่งถึงแผนก <span class="dr-req">*</span></label>
-          <div class="dr-seg" data-want>
-            <button type="button" data-w="structure">โครงสร้าง</button>
-            <button type="button" data-w="circuit">วงจรไฟฟ้า</button>
+          <div class="dr-side">
+            <div class="dr-side-sec">
+              <div class="dr-side-h"><span>ตู้ <span class="dr-req">*</span></span><span class="dr-cnt" data-cab-cnt></span></div>
+              <div class="dr-cabs" data-cabs></div>
+              <button type="button" class="add-sub-btn" data-act="add-cab">+ เพิ่มตู้</button>
+            </div>
+            <div class="dr-side-sec">
+              <div class="dr-side-h">แนบรูป / ไฟล์</div>
+              <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm" data-act="attach">${ico("camera")} รูป</button>
+                <button type="button" class="btn btn-sm" data-act="attach-file">${ico("clip")} ไฟล์</button>
+              </div>
+              ${edit && reqFiles(edit).length ? `<div class="dr-old-files">${reqFilesHtml(edit)}</div>` : ""}
+              <div class="ta-photo-preview" data-photo-preview hidden></div>
+              <input type="file" accept="image/*" capture="environment" data-photo-input hidden />
+              <input type="file" multiple data-file-input hidden />
+            </div>
           </div>
-        </div>
-        <div class="field-row" style="grid-template-columns:1fr 4fr">
-          <div class="field" style="min-width:0"><label>SO</label><input type="text" data-f="so" autocomplete="off" /></div>
-          <div class="field"><label>โครงการ <span class="dr-req">*</span></label>
-            <input type="text" data-f="project" autocomplete="off" />
-            <span class="dr-attach-hint" data-attach-hint hidden></span></div>
-        </div>
-        <div class="field-row">
-          <div class="field"><label>เลข DWG <span class="dr-req">*</span></label><input type="text" data-f="dwg" autocomplete="off" /></div>
-          <div class="field"><label>วันที่ต้องการให้จบ <span class="dr-req">*</span></label><div data-df="due"></div><span class="settings-toggle-sub">ไม่ต่ำกว่า 2 วันทำการ (ไม่นับเสาร์-อาทิตย์)</span></div>
-        </div>
-        <div class="field"><label data-detail-label>รายละเอียดเกี่ยวกับงาน เช่น จำนวนตู้</label><textarea data-f="detail" placeholder="เช่น 3 ตู้ MDB, ..."></textarea></div>
-        <div class="field-row">
-          <div class="field"><label>ผู้ยื่น</label><input type="text" data-f="submitter" value="${escapeHtml(currentUser())}" readonly tabindex="-1" class="dr-ro" /></div>
-          <div class="field"><label>ทีม Sales</label><select data-f="sales">${salesOptionsHtml(edit ? edit.sales_team || "" : "")}</select></div>
-        </div>
-        <div class="field">
-          <label>แนบรูป / ไฟล์</label>
-          <div class="row" style="gap:8px;align-items:center">
-            <button type="button" class="btn btn-sm" data-act="attach">${ico("camera")} ถ่าย / แนบรูป</button>
-            <button type="button" class="btn btn-sm" data-act="attach-file">${ico("clip")} แนบไฟล์</button>
-          </div>
-          ${edit && reqFiles(edit).length ? `<div class="dr-old-files">${reqFilesHtml(edit)}</div>` : ""}
-          <div class="ta-photo-preview" data-photo-preview hidden></div>
-          <input type="file" accept="image/*" capture="environment" data-photo-input hidden />
-          <input type="file" multiple data-file-input hidden />
         </div>
       </div>
       <div class="modal-foot">
-        <div style="flex:1"></div>
+        <span class="dr-who">ผู้ยื่น: ${escapeHtml(currentUser())}</span>
         <button class="btn" data-act="close">ยกเลิก</button>
         <button class="btn btn-primary" data-act="submit">${edit ? "ยื่นใหม่" : "ยื่นคำขอ"}</button>
       </div>
@@ -11676,23 +11757,54 @@ function openDrawRequestModal(edit) {
   document.body.appendChild(overlay);
   const modal = overlay.querySelector(".modal");
   const pf = (n) => modal.querySelector(`[data-f="${n}"]`);
+  // ★ 2026-12-04 (owner: ชื่อตู้ = ปุ่มเพิ่มตู้เหมือนหน้าโครงการ) — one row per cabinet, at least one name is required
+  let cabs = [];
+  const cabsEl = modal.querySelector("[data-cabs]");
+  const paintCabs = (focusLast) => {
+    if (!cabs.length) cabs = [""];
+    cabsEl.innerHTML = "";
+    cabs.forEach((v, i) => {
+      const row = document.createElement("div");
+      row.className = "dr-cab-row";
+      row.innerHTML = `<span class="dr-cab-no">${i + 1}</span><input type="text" autocomplete="off" placeholder="ชื่อตู้ เช่น MDB-1" /><button type="button" class="btn btn-ghost btn-sm" title="ลบตู้นี้" ${cabs.length < 2 ? "hidden" : ""}>✕</button>`;
+      const inp = row.querySelector("input"); inp.value = v;
+      inp.addEventListener("input", () => { cabs[i] = inp.value; });
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); cabs.push(""); paintCabs(true); } });
+      row.querySelector("button").addEventListener("click", () => { cabs.splice(i, 1); paintCabs(); });
+      cabsEl.appendChild(row);
+    });
+    const cc = modal.querySelector("[data-cab-cnt]"); if (cc) cc.textContent = cabs.length;
+    if (focusLast) cabsEl.lastChild.querySelector("input").focus();
+  };
+  modal.querySelector('[data-act="add-cab"]').addEventListener("click", () => { cabs.push(""); paintCabs(true); });
 
   // due date picker (default = today + 2)
   const minDue = addWorkDaysIso(todayIso(), 2);
   const dueField = createDateField({ value: edit && edit.due_date >= minDue ? edit.due_date : minDue, allowClear: false });
   modal.querySelector('[data-df="due"]').replaceWith(dueField);
   if (edit) {
-    pf("so").value = edit.so || ""; pf("project").value = edit.project || ""; pf("dwg").value = edit.dwg_no || ""; pf("detail").value = edit.detail || "";
+    pf("so").value = edit.so || ""; pf("project").value = edit.project || ""; pf("dwg").value = edit.dwg_no || "";
+    // ★ 2026-12-04 the cabinet name travels as the last line "ชื่อตู้: …" of the request's detail (no new column)
+    { const dm = String(edit.detail || "").match(/(?:^|\n)ชื่อตู้: ([^\n]*)$/); cabs = dm ? dm[1].split(" | ").map(x => x.trim()).filter(Boolean) : []; pf("detail").value = dm ? String(edit.detail).slice(0, dm.index) : (edit.detail || ""); }
     modal.querySelectorAll(".dr-old-files .alert-photo").forEach(ph => ph.addEventListener("click", () => openPhotoLightbox(ph.src)));
   }
 
+  paintCabs();
   // ★ 2026-11-29 (owner): ขอแบบใหม่ → ผู้ยื่นเลือกแผนกเอง (โครงสร้าง / วงจรไฟฟ้า / ทั้งคู่) — เก็บใน drawing_requests.replies.want.
   //   แก้ไขแบบ → ทุกแผนกเสมอ (ปุ่มล็อก)
   let want = edit && edit.replies && Array.isArray(edit.replies.want) ? edit.replies.want.filter(w => w === "structure" || w === "circuit") : [];
-  const paintWant = () => modal.querySelectorAll("[data-want] button").forEach(b => {
-    b.classList.toggle("active", kind === "change" || want.includes(b.dataset.w));
-    b.disabled = kind === "change";
-  });
+  if (STRUCT_DRAW_OFF) want = ["circuit"];   // โครงสร้าง closed for now → always วงจรไฟฟ้า
+  let chgRoles = null;
+  const paintWant = () => { if (kind === "change") chgRoles = changeRouteRoles(pf("dwg").value.trim(), pf("so").value.trim(), pf("project").value.trim()); modal.querySelectorAll("[data-want] button").forEach(b => {
+    b.classList.toggle("active", kind === "change" ? !!chgRoles && chgRoles.includes(b.dataset.w) : want.includes(b.dataset.w));   // ★ แก้ไขแบบ: ticks = who it will reach (changeRouteRoles)
+    b.disabled = kind === "change" || STRUCT_DRAW_OFF;
+  }); paintSubmit(); };
+  // ★ 2026-12-04 (owner: กลัวกดผิด) — the submit button says what is sent; the department question says multi / locked
+  function paintSubmit() {
+    const m = modal.querySelector("[data-want-m]"); if (m) m.textContent = STRUCT_DRAW_OFF ? "เฉพาะวงจรไฟฟ้า" : kind === "change" ? "ตามขั้นตอนของงาน" : "เลือกได้มากกว่า 1";
+    const sb = modal.querySelector('[data-act="submit"]'); if (!sb || sb.disabled) return;
+    sb.textContent = edit ? "ยื่นใหม่" : kind === "change" ? "ยื่นคำขอแก้ไขแบบ" : want.length === 1 ? `ยื่นคำขอแบบ${WANT_LABEL[want[0]]}` : want.length > 1 ? "ยื่นคำขอแบบโครงสร้าง + วงจรไฟฟ้า" : "ยื่นคำขอ";
+  }
   modal.querySelectorAll("[data-want] button").forEach(b => b.addEventListener("click", () => {
     if (kind === "change") return;
     want = want.includes(b.dataset.w) ? want.filter(w => w !== b.dataset.w) : [...want, b.dataset.w];
@@ -11707,7 +11819,7 @@ function openDrawRequestModal(edit) {
     if (kind === "change") {
       kindHint.textContent = "แก้ไขแบบส่งถึงทุกแผนกเสมอ — แต่ละแผนกต้องตอบ";
       dl.innerHTML = `แก้อะไร <span class="dr-req">*</span>`; dt.placeholder = "เช่น เพิ่มมิเตอร์ PM2230 1 ตัว ที่ฟีดเดอร์ F3";
-    } else { dl.textContent = "รายละเอียดเกี่ยวกับงาน เช่น จำนวนตู้"; dt.placeholder = "เช่น 3 ตู้ MDB, ..."; }
+    } else { dl.textContent = "รายละเอียดเพิ่มเติม"; dt.placeholder = "เช่น รุ่นอุปกรณ์ ข้อกำหนดพิเศษ"; }
     if (kind === "structure") {
       kindHint.textContent = queued ? "ส่งคำขอให้ทีมเขียนแบบรับเข้าปฏิทิน" : `จะสร้างในปฏิทิน “${boardNameOf("drawing")}”`;
     } else if (kind === "circuit") {
@@ -11723,26 +11835,55 @@ function openDrawRequestModal(edit) {
   }
   modal.querySelectorAll("[data-kind] button").forEach(b => b.addEventListener("click", () => { if (b.disabled) return; kind = b.dataset.k; refreshKind(); }));
   pf("project").addEventListener("input", checkAttach);
+  ["project", "dwg", "so"].forEach(n => pf(n).addEventListener("input", () => { if (kind === "change") paintWant(); }));
   refreshKind();
 
   // styled app dropdowns (replace native datalist)
   // ★ 2026-11-29 แก้ไขแบบ: pick an existing job (any calendar I can open) → its SO / AVT fill the empty boxes
+  // ★ 2026-12-04 (owner): unfinished jobs first (a finished one stays — changes often come after delivery), and the DWG / SO
+  //   number finds the job too ("avt12" = "AVT-12"). Same name on several calendars → the unfinished one wins.
   const chgJobs = () => {
     const m = new Map();
-    visibleBoardIds().forEach(bid => ((root.boards[bid] || {}).tasks || []).forEach(t => {
+    visibleBoardIds().forEach(bid => { const ws = root.boards[bid] || {}; (ws.tasks || []).forEach(t => {
       const nm = (t.title || "").trim();
-      if (nm && (taskAvt(t) || (t.so || "").trim()) && !m.has(nm)) m.set(nm, t);
-    }));
+      if (!nm || !(taskAvt(t) || (t.so || "").trim())) return;
+      const done = isStatusDone((ws.statuses || []).find(x => x.id === t.statusId));
+      const cur = m.get(nm);
+      if (!cur || (cur.done && !done)) m.set(nm, { t, done });
+    }); });
     return m;
   };
-  attachAutocomplete(pf("project"), () => kind === "circuit" ? undrawnJobs().map(t => t.title).filter(Boolean) : kind === "change" ? [...chgJobs().keys()] : [], { onPick: (v) => {
+  const chgItems = () => [...chgJobs().entries()].sort((a, b) => a[1].done - b[1].done).map(([nm, { t, done }]) => {
+    const avt = taskAvt(t), so = (t.so || "").trim();
+    return { v: nm, sub: [avt, so, done ? "เสร็จแล้ว" : ""].filter(Boolean).join(" · "), dim: done,
+      find: [nm, avt, so].join(" ").toLowerCase() + " " + chgKey(avt).toLowerCase() + " " + chgKey(so).toLowerCase() };
+  });
+  attachAutocomplete(pf("project"), () => kind === "circuit" ? undrawnJobs().map(t => t.title).filter(Boolean) : kind === "change" ? chgItems() : [], { onPick: (v) => {
     checkAttach();
     if (kind !== "change") return;
-    const t = chgJobs().get(String(v || "").trim()); if (!t) return;
+    const t = (chgJobs().get(String(v || "").trim()) || {}).t; if (!t) return;
     if (!pf("so").value.trim() && (t.so || "").trim()) pf("so").value = t.so.trim();
     if (!pf("dwg").value.trim() && taskAvt(t)) pf("dwg").value = taskAvt(t);
+    paintWant();
   } });
 
+  // ★ 2026-12-04 (owner: พิมพ์เลข DWG ในช่อง "เลข DWG" แล้วให้ขึ้นโครงการเลย) — แก้ไขแบบ: the DWG box lists jobs by AVT
+  //   (unfinished first); picking one fills โครงการ + SO from that job
+  const dwgJobs = () => {
+    const seen = new Set(), out = [];
+    [...chgJobs().values()].sort((a, b) => a.done - b.done).forEach(({ t, done }) => {
+      const avt = taskAvt(t), k = chgKey(avt); if (!k || seen.has(k)) return; seen.add(k);
+      out.push({ t, done, item: { v: avt, sub: [(t.title || "").trim(), (t.so || "").trim(), done ? "เสร็จแล้ว" : ""].filter(Boolean).join(" · "), dim: done,
+        find: [avt, t.so || "", t.title || ""].join(" ").toLowerCase() + " " + k.toLowerCase() } });
+    });
+    return out;
+  };
+  attachAutocomplete(pf("dwg"), () => kind === "change" ? dwgJobs().map(x => x.item) : [], { onPick: (v) => {
+    const hit = dwgJobs().find(x => x.item.v === v); if (!hit) return;
+    pf("project").value = (hit.t.title || "").trim();
+    if ((hit.t.so || "").trim()) pf("so").value = hit.t.so.trim();
+    checkAttach(); paintWant();
+  } });
   // attachments (photos + files → Google Drive; same pipeline as the task composer)
   const photoInput = modal.querySelector("[data-photo-input]");
   const fileInput = modal.querySelector("[data-file-input]");
@@ -11767,21 +11908,25 @@ function openDrawRequestModal(edit) {
     const dwg = pf("dwg").value.trim();
     const due = dueField.getValue();
     const detail = pf("detail").value.trim();
+    const cabList = cabs.map(x => x.trim()).filter(Boolean);
+    const cab = cabList.join(" | ");
     // ★ 2026-11-03 (owner: ชื่อผู้ยื่นต้องเป็นแอคเคาท์จริง) — the signed-in account, not a typed name
     const submitter = currentUser();
     const sales = pf("sales").value.trim();
     if (!project) return toast("กรุณาใส่ชื่อโครงการ");
     if (!dwg) return toast("กรุณาใส่เลข DWG");
+    if (!cabList.length) { const e0 = [...cabsEl.querySelectorAll("input")].find(x => !x.value.trim()); if (e0) e0.focus(); return toast("กรุณาใส่ชื่อตู้อย่างน้อย 1 ตู้"); }
     if (kind !== "change" && !want.length) return toast("กรุณาเลือกแผนกที่จะส่งถึง");
     if (kind === "change" && !detail) return toast("กรุณาใส่ว่าแก้อะไร");
     if (!due) return toast("กรุณาเลือกวันที่ต้องการให้จบ");
     if (due < addWorkDaysIso(todayIso(), 2)) return toast("วันที่ต้องการให้จบต้องไม่ต่ำกว่า 2 วันทำการจากวันนี้ (ไม่นับเสาร์-อาทิตย์)");
 
     const items = attachList.items;
-    if (queued) { sendQueued({ project, so, dwg, due, detail, submitter, sales, items }); return; }
+    const detailFull = [detail, "ชื่อตู้: " + cab].filter(Boolean).join("\n");   // ★ 2026-12-04 ชื่อตู้บังคับ
+    if (queued) { sendQueued({ project, so, dwg, due, detail: detailFull, submitter, sales, items }); return; }
     const drive = driveConfigured();
     const files = drive ? pendingEntries(items, `คำขอแบบ · ${project}`) : [];
-    const result = routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, sales, photo: drive ? null : legacyPhoto(items), files });
+    const result = routeDrawingRequest({ kind, project, so, dwg, due, detail: detailFull, submitter, sales, photo: drive ? null : legacyPhoto(items), files });
     if (result.denied) return;
     if (files.length) queueUpload(files, null);
     if (kind === "structure") toast(`ยื่นคำขอเขียนแบบวงจรไฟฟ้า “${project}” แล้ว (อยู่ในปฏิทิน ${boardNameOf("drawing")})`);
