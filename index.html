@@ -13562,6 +13562,7 @@ function openTaskModal(taskId, defaults={}) {
           const m = mine.get(sx.id + "|" + i.id); if (!m) return i;
           const out = { ...i, done: !!m.done };
           ["doneBy", "doneByName", "doneAt"].forEach(f => { if (m.done && m[f] !== undefined) out[f] = m[f]; else delete out[f]; });
+          ["note", "noteBy", "noteAt", "noteDone", "noteDoneBy", "noteDoneAt"].forEach(f => { if (m[f] !== undefined) out[f] = m[f]; else delete out[f]; });
           return out; }) }));
         // ★ equipment list (BOM) ticks too — copied by item id, nothing else
         const mineB = new Map();
@@ -13570,6 +13571,7 @@ function openTaskModal(taskId, defaults={}) {
           const m = mineB.get(sx.id + "|" + i.id); if (!m) return i;
           const out = { ...i, done: !!m.done };
           ["doneBy", "doneByName", "doneAt"].forEach(f => { if (m.done && m[f] !== undefined) out[f] = m[f]; else delete out[f]; });
+          ["note", "noteBy", "noteAt", "noteDone", "noteDoneBy", "noteDoneAt"].forEach(f => { if (m[f] !== undefined) out[f] = m[f]; else delete out[f]; });
           return out; }) } }));
       }
     }
@@ -13785,7 +13787,7 @@ function applyTaskModalPerm(modal) {
     // read-only / comment-only → the whole task panel (left) is view-only
     modal.querySelectorAll('.modal-body input, .modal-body textarea, .modal-body select, .modal-body button').forEach(off);
     gone(modal.querySelector('[data-act="save"]'));
-    if (canTick()) modal.querySelectorAll('.subtask-cl-btn').forEach(b => { b.disabled = false; b.classList.remove("perm-off"); });
+    if (canTick()) modal.querySelectorAll('.subtask-cl-btn, .subtask-bom-btn').forEach(b => { b.disabled = false; b.classList.remove("perm-off"); });
   } else if (!full) {
     // edit tier → keep dates/status/checklist; disable structural fields only
     ['[data-f="title"]', '[data-f="so"]', '[data-f="avt"]', 'select[data-priority]', '[data-f="description"]', '[data-f="customer"]', '[data-f="salesPerson"]', '[data-act="add-stage"]', '[data-act="add-sub"]']
