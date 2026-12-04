@@ -6452,10 +6452,11 @@ function toggleStar(t, bid) {
   return i < 0;
 }
 // after sign-in: fold stars made on this device before the cloud column existed into the cloud list (once)
+// ★ 2026-12-04 (owner: เอาดาวออกแล้วกลับมาติดใหม่) — this used to fold EVERY local star into the cloud list on each load, so a device
+//   that still held a star removed on another device pushed it back. The cloud list is the truth now; local just follows it.
 function mergeLocalStarsIntoCloud() {
   if (!starsInCloud()) return;
-  const extra = localStars().filter(k => !currentProfile.starred.includes(k));
-  if (extra.length) saveStars(currentProfile.starred.concat(extra));
+  try { localStorage.setItem(starStoreKey(), JSON.stringify(currentProfile.starred)); } catch (_) {}
 }
 // pick up stars changed on another device (opening the ⭐ panel / coming back to the app)
 async function refreshMyStars() {
