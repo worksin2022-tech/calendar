@@ -7438,6 +7438,9 @@ function merge3(base, local, cloud) {
       const v = merge3(b[k], local[k], cloud[k]);
       if (v !== undefined) out[k] = v;
     });
+    // ★ 2026-12-08 (owner: ติ๊กแล้วขึ้นว่ามาจาก PMO) — both sides ticked the same item: the person who ticked beats "PMO"
+    if (out.done === true && local.done === true && cloud.done === true && local.doneByName === "PMO" && cloud.doneByName && cloud.doneByName !== "PMO")
+      ["doneBy", "doneByName", "doneAt"].forEach(f => { if (cloud[f] !== undefined) out[f] = cloud[f]; else delete out[f]; });
     return out;
   }
   return local;
@@ -11149,10 +11152,26 @@ function pmoSetDone(i, done) {
 }
 // opts.full = ignore "since" (read every tracked project again) · returns a short report (⚙ บอท PMO › ดึงจาก PMO ตอนนี้)
 // ★ 2026-10-30 (owner): runs in whichever browser has the board open → activity lines are signed "PMO", not that person
+async function pmoBoardUpToDate() {
+  const sb = getSupabase(), id = root.activeBoard;
+  if (!sb) return false;
+  const { data, error } = await sb.from("boards").select("id,updated_at").eq("id", id);
+  if (error || !Array.isArray(data)) return false;
+  const h = data[0];
+  if (!h || tsMs(h.updated_at) <= (_boardBaseAt[id] || 0)) return true;
+  if (_cloudSaveTimer || _pushBusy || _lastPushedJson[id] !== JSON.stringify(root.boards[id])) { pushAllBoardsToCloud(); return false; }   // my unsent edit merges first
+  await adoptCloudBoards([id]);
+  return root.activeBoard === id && tsMs(h.updated_at) <= (_boardBaseAt[id] || 0);
+}
 async function pullPmoState(opts = {}) {
   if (_pmoStBusy) return "กำลังดึงอยู่";
   if (!_cloudReady || !currentProfile) return "ยังไม่เชื่อมต่อ cloud";
   if (!pmoCfg().enabled) return "ยังไม่เปิดบอท PMO ในปฏิทินนี้";
+  // ★ 2026-12-08 (owner: ติ๊กแล้วขึ้นว่ามาจาก PMO) — a device whose copy fell behind (sleeping PC, lost realtime) catches up FIRST:
+  //   on an old copy a person's tick looks missing → it was re-ticked as "PMO" and that name won the merge (SO26110341, 04/12)
+  _pmoStBusy = true; let fresh = false;
+  try { fresh = await pmoBoardUpToDate(); } catch (_) {} finally { _pmoStBusy = false; }
+  if (!fresh) return "รอข้อมูลล่าสุดของปฏิทินก่อน — ลองใหม่อีกครั้ง";
   const tasks = (state.tasks || []).filter(t => t.ext && t.ext.src === "pmo" && t.ext.pmoTaskId != null);
   if (!tasks.length) return "ปฏิทินนี้ยังไม่มีงานที่รับจาก PMO";
   const sb = getSupabase(); if (!sb) return "ออฟไลน์";
