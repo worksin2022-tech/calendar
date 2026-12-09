@@ -147,11 +147,11 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 
 /* layout */
 .app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; padding-top: env(safe-area-inset-top, 0px); }
-/* iPad home-screen app: iPadOS blurs the top ~75pt (status bar + edge effect) and reports a 0 safe-area inset →
+/* iPad home-screen app: iPadOS blurs the top ~64pt (status bar + edge effect; measured 2026-12-09) and reports a 0 safe-area inset →
    keep a fixed band so the toolbar row starts below the blur */
 @supports (-webkit-touch-callout: none) { /* iOS/iPadOS only (also with a trackpad/keyboard attached) */
   @media (display-mode: standalone) and (min-width: 700px) and (min-height: 600px) {
-    .app { padding-top: max(40px, env(safe-area-inset-top, 0px)); }
+    .app { padding-top: max(24px, env(safe-area-inset-top, 0px)); }
   }
 }
 .sidebar {
