@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <script>try { document.documentElement.dataset.theme = localStorage.getItem("qc_theme") === "dark" ? "dark" : "light"; } catch (_) {}</script>
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Avatar Planning</title>
 <!-- app icon: "ปฏิทินช่องวัน" gray/orange (source: handoff/icons/icon-7-calendar-grid-gray.svg). Favicon is inlined;
      iOS home screen needs a PNG (no SVG support) → apple-touch-icon.png next to index.html, full-bleed 180px -->
@@ -146,7 +146,7 @@ button { font-family: inherit; cursor: pointer; }
 input, select, textarea { font-family: inherit; font-size: 14px; }
 
 /* layout */
-.app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+.app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; padding-top: env(safe-area-inset-top, 0px); } /* iPad: start below the status bar (its blur band) */
 .sidebar {
   background:var(--panel);
   border-right:1px solid var(--border);
