@@ -808,7 +808,7 @@ html, body { touch-action: manipulation; }
 .m-open-full .ico { width: 16px; height: 16px; }
 .m-empty { text-align: center; color: var(--text-dim); padding: 60px 20px; font-size: 14px; }
 .m-empty-sm { color: var(--text-dim); font-size: 13px; padding: 10px 4px; }
-.m-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; background: var(--panel); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+.m-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; /* below .overlay (50) so popups cover it */ display: flex; background: var(--panel); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
 .m-nav button { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 7px; border: 0; background: transparent; font: inherit; font-size: 10.5px; color: var(--text-dim); cursor: pointer; }
 .m-nav button .ico { width: 22px; height: 22px; }
 .m-nav button.on { color: var(--accent); font-weight: 700; }
