@@ -11228,6 +11228,9 @@ async function pullPmoState(opts = {}) {
         let moved = false;
         subs.forEach(sb2 => {
           const d = dp[String(sb2.ext.pmoCabinetId)] || null;
+          // ★ 2026-12-14 (PMO stopped sending lines 11:12–13:47 → rows came without "d"): no "d" = the bot didn't read the lines,
+          //   not "no lines" — keep what we had, or the counts vanish and their return re-runs ⚡ on every job (44 statuses moved back)
+          if (!(row.data && row.data.d)) return;
           if (JSON.stringify(sb2.ext.pmoDeptProg || null) !== JSON.stringify(d)) { sb2.ext.pmoDeptProg = d; moved = true; save = true; }
         });
         if (row.data && row.data.l) {   // bot v1.13: the lines themselves (this device's cache — not in the board)
