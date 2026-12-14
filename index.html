@@ -3052,6 +3052,9 @@ body.chip-dragging .task-chip.span-pull { pointer-events: none; }
   background:var(--b-10b981, #10b981); color:var(--t-ffffff, #fff);
 }
 .dept-done-cb { width: 17px; height: 17px; flex: 0 0 auto; cursor: pointer; margin: 0; }
+/* ★ 2026-12-14 ต้องเสร็จวันนี้: the cabinets shown are all done for this department, the project isn't → outline badge, not struck through */
+.dept-day-badge { flex: 0 0 auto; height: 16px; line-height: 16px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700;
+  color: #10b981; border: 1px solid #10b981; background: transparent; white-space: nowrap; }
 .dept-prog-badge {
   flex: 0 0 auto;
   font-size: 10.5px; font-weight: 700;
@@ -14465,6 +14468,13 @@ function renderTodayPanel() {
 }
 
 /* Today panel in department view: this department's stage deadlines due today/overdue */
+// every cabinet listed in this group is finished for the department (same "done" as the summary count)
+function tpDayDone(entry, deptId) {
+  const t = entry.task;
+  if (!entry.cabs.length || entry.cabs.some(c => !c.sub)) return false;
+  const fin = isStatusDone(getStatus(t.statusId));
+  return entry.cabs.every(c => fin || subtaskDone(c.sub) || cabDeptDone(t, c.sub, deptId));
+}
 function renderTodayPanelDept(deptIds, today, pass) {
   const body = document.getElementById("tpBody");
   const summary = document.getElementById("tpSummary");
@@ -14483,6 +14493,7 @@ function renderTodayPanelDept(deptIds, today, pass) {
     const dn = (getDept(deptId) || {}).name || deptId;
     const usesChecklist = deptUsesChecklist(t, deptId);
     const deptDone = isDeptComplete(t, deptId);
+    const dayDone = !deptDone && tpDayDone(entry, deptId);   // ★ 2026-12-14 owner: ตู้ของวันนี้ครบ แต่โครงการยังไม่จบ → "✓ ครบวันนี้"
 
     const wrap = document.createElement("div");
     wrap.className = "tp-group" + (deptDone ? " complete" : "");
@@ -14500,6 +14511,7 @@ function renderTodayPanelDept(deptIds, today, pass) {
       ${alertPin(t)}
       ${fchips}
       ${deptDone ? `<span class="dept-done-badge" title="แผนก ${escapeHtml(dn)} เสร็จแล้ว${usesChecklist ? " (ติ๊ก checklist ครบทุกตู้)" : ""}">✓ เสร็จ</span>` : ""}
+      ${dayDone ? `<span class="dept-day-badge" title="ตู้ที่ครบกำหนด${escapeHtml(tpWhen())}เสร็จครบ — โครงการยังมีตู้อื่น">✓ ครบ${escapeHtml(tpDayWord())}</span>` : ""}
     `;
     const cb = head.querySelector(".dept-done-cb");
     if (cb) {
@@ -14564,7 +14576,7 @@ function renderTodayPanelDept(deptIds, today, pass) {
     });
     // ★ same rule as the calendar chips: finished work sinks to the bottom — a project whose department is complete
     //   goes after the open ones, and inside a project the finished cabinets go after the open ones
-    const groupDone = g => isDeptComplete(g.task, deptId) ? 1 : 0;
+    const groupDone = g => isDeptComplete(g.task, deptId) ? 2 : tpDayDone(g, deptId) ? 1 : 0;   // open → ครบวันนี้ → เสร็จ
     const cabDone1 = (t, c) => (c.sub ? cabDeptDone(t, c.sub, deptId) : isDeptComplete(t, deptId)) ? 1 : 0;
     const byOpenFirst = (a, b) => groupDone(a) - groupDone(b) || byEntry(a, b);
     const overdueGroups = [...overdueMap.values()].sort(byOpenFirst);
