@@ -10933,6 +10933,23 @@ function pmoApplyDues(t, dues) {
 //   department dates: follows the PMO only when the PMO value CHANGES (t.ext.pmoEnd = last seen) → a date moved here stays until the PMO
 //   moves it again. First time seen (bot ≤1.15 never sent it) = only remembered, nothing moves; ⚙ "ใช้ค่าตาม PMO" (force) takes it now.
 //   Only the project end date — department / cabinet dates are not shifted with it.
+// ★ 2026-12-14 (owner: PMO ใส่วันกำหนดจบรายตู้ → ตาม PMO อัตโนมัติ) — each cabinet's due date in the PMO (bot sends cabinets[].date since v1.0).
+//   Same rule as the project end: follows when the PMO's value CHANGES (sub.ext.pmoDate = last seen); first seen = fills an empty date only,
+//   a different date is listed by ⚙ "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force) takes it.
+function pmoApplyCabDate(t, sub, date, force, mismatch) {
+  const d = String(date || "").slice(0, 10);
+  if (!sub || !sub.ext || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return { msg: "", dirty: false };
+  const had = "pmoDate" in sub.ext, last = sub.ext.pmoDate;
+  if (had && last === d && !(force && sub.date !== d)) {
+    if (mismatch && sub.date !== d) mismatch.push({ kind: "end", name: `วันตู้ ${sub.text || sub.mo || ""}`, so: t.so || "", hereDate: sub.date || "", pmoDate: d });
+    return { msg: "", dirty: false };
+  }
+  let msg = "";
+  if (sub.date !== d && (had || force || !sub.date)) { msg = `${sub.text || sub.mo || "ตู้"} ${sub.date ? formatDateTH(sub.date) + " → " : ""}${formatDateTH(d)}`; sub.date = d; }
+  else if (mismatch && sub.date !== d) mismatch.push({ kind: "end", name: `วันตู้ ${sub.text || sub.mo || ""}`, so: t.so || "", hereDate: sub.date || "", pmoDate: d });
+  sub.ext.pmoDate = d;
+  return { msg, dirty: true };
+}
 function pmoApplyEnd(t, end, force) {
   if (!t || !t.ext || !/^\d{4}-\d{2}-\d{2}$/.test(String(end || ""))) return { msg: "", dirty: false };
   const had = "pmoEnd" in t.ext, last = t.ext.pmoEnd;
@@ -11006,6 +11023,47 @@ function pmoApplyStages(t, stages, force, mismatch) {
   const sig = JSON.stringify(stages);
   if (JSON.stringify(t.ext.pmoStages || null) !== sig) { t.ext.pmoStages = JSON.parse(sig); dirty = true; }
   return { msg: msgs.join(" · "), dirty };
+}
+// ★ 2026-12-14 (owner: วันแต่ละตู้แยกแผนกให้ตาม PMO) — bot v1.19 sends allCabs[].dd = { PMO dept: end date } per cabinet.
+//   Goes to the cabinet's own department date (sub.deptDates, see cabinetDeptDue) through the same ⚙ mapping as pmoApplyStages
+//   (Production → ฝ่ายผลิต + its work groups, only the groups this project has in the PMO, only departments that have a stage here).
+//   Rule: follows when the PMO's value CHANGES (sub.ext.pmoDeptDates = last seen); first seen = taken when the cabinet has no date of
+//   its own for that department (it just follows the stage), else listed by "ดึงจาก PMO ตอนนี้" → "ใช้ค่าตาม PMO" (force).
+//   Same date as the stage's due = no own date (the cabinet follows the stage again). Run AFTER pmoApplyStages.
+function pmoApplyCabDeptDates(t, all, force, mismatch) {
+  if (!Array.isArray(all) || !Array.isArray(t.subtasks)) return { msg: "", dirty: false };
+  const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const byId = new Map(all.filter(c => c && c.id != null && c.dd && typeof c.dd === "object").map(c => [String(c.id), c.dd]));
+  if (!byId.size) return { msg: "", dirty: false };
+  const keyOf = pmoCfg().deptMap || {}, groups = pmoTaskGroups(t), map = pmoDateMap();
+  const msgs = []; let dirty = false;
+  t.subtasks.forEach(sub => {
+    if (!sub.ext || sub.ext.pmoCabinetId == null) return;
+    const dd = byId.get(String(sub.ext.pmoCabinetId));
+    if (!dd) return;
+    const last = (sub.ext.pmoDeptDates && typeof sub.ext.pmoDeptDates === "object") ? sub.ext.pmoDeptDates : null;
+    const changed = [];
+    Object.entries(map).forEach(([our, pd]) => {
+      const v = dd[pd];
+      if (!ok(v)) return;
+      const key = String(keyOf[our] || "");
+      if (key.includes("|") && !groups.has(key)) return;
+      const st = (t.deptStages || []).find(x => x.deptId === our);
+      if (!st) return;
+      const own = sub.deptDates && sub.deptDates[our], cur = own || st.due || null;
+      if (cur === v) return;
+      const seen = !!last && pd in last;
+      if (force || !own || (seen && last[pd] !== v)) {
+        if (!sub.deptDates) sub.deptDates = {};
+        if (v === st.due) delete sub.deptDates[our]; else sub.deptDates[our] = v;
+        changed.push(`${(getDept(our) || {}).name || our} ${cur ? formatDateTH(cur) + " → " : ""}${formatDateTH(v)}`); dirty = true;
+      } else if (mismatch) mismatch.push({ kind: "end", name: `${(getDept(our) || {}).name || our} ตู้ ${sub.text || sub.mo || ""}`, so: t.so || "", hereDate: cur || "", pmoDate: v });
+    });
+    if (changed.length) msgs.push(`${sub.text || sub.mo || "ตู้"}: ${changed.join(", ")}`);
+    const sig = JSON.stringify(dd);
+    if (JSON.stringify(last) !== sig) { sub.ext.pmoDeptDates = JSON.parse(sig); dirty = true; }
+  });
+  return { msg: msgs.length ? `วันแผนกรายตู้ ${msgs.slice(0, 3).join(" · ")}${msgs.length > 3 ? " +" + (msgs.length - 3) + " ตู้" : ""}` : "", dirty };
 }
 // equipment = linked to another department's line (the warehouse) OR in a work group named "…อุปกรณ์…" (a line typed in by hand there)
 function pmoIsEquip(it) { return !!it && ((it.from != null && it.from !== "") || /อุปกรณ์/.test(String(it.group || ""))); }
@@ -11261,6 +11319,7 @@ async function pullPmoState(opts = {}) {
       let ticks = 0, notes = 0, renamed = 0, added = 0, moved = 0, sized = 0, dropped = 0; const gone = [], removed = [];
       const lineDepts = pmoLineDepts();
       const st0 = (state.statuses[0] || {}).id;
+      const cabDated = [];
       ((row.data && row.data.cabinets) || []).forEach(cab => {
         let sub = (t.subtasks || []).find(x => x.ext && String(x.ext.pmoCabinetId) === String(cab.id));
         if (!sub) {   // ★ a cabinet added in the PMO
@@ -11271,6 +11330,7 @@ async function pullPmoState(opts = {}) {
         if (!Array.isArray(sub.checklist)) sub.checklist = [];
         if (Array.isArray(cab.works) && sub.ext && JSON.stringify(sub.ext.pmoWorks || null) !== JSON.stringify(cab.works)) { sub.ext.pmoWorks = cab.works; save = true; }
         { const zr = pmoApplySize(sub, cab); if (zr) save = true; if (zr === 2) sized++; }
+        { const cd = pmoApplyCabDate(t, sub, cab.date, !!opts.force, opts.force ? null : mismatch); if (cd.dirty) save = true; if (cd.msg) cabDated.push(cd.msg); }
         // ★ 2026-10-31 progress of the cabinet in the PMO (all departments; bot v1.4 reads it from the project page) — display only, no activity line
         if (sub.ext && "progress" in cab) {   // bot ≤ 1.5 kept it in the big row
           const pg = cab.progress && typeof cab.progress === "object" ? cab.progress : null;
@@ -11407,10 +11467,14 @@ async function pullPmoState(opts = {}) {
       const cs = pmoApplyCabinets(t, row.data && row.data.allCabs);
       if (cs.dirty) save = true;
       if (cs.msg) { logActivity(t, "อัปเดต · " + cs.msg, "PMO"); changes++; t.updatedAt = Date.now(); }
+      if (cabDated.length) { logActivity(t, `อัปเดต · วันตู้ ${cabDated.slice(0, 5).join(" · ")}${cabDated.length > 5 ? " +" + (cabDated.length - 5) : ""}`, "PMO"); changes += cabDated.length; t.updatedAt = Date.now(); }
       const hasStages = !!(row.data && row.data.stages && typeof row.data.stages === "object");   // bot ≥ 1.17
       const du = hasStages ? pmoApplyStages(t, row.data.stages, !!opts.force, opts.force ? null : mismatch) : pmoApplyDues(t, row.data && row.data.dues), dueMsg = du.msg;
       if (du.dirty) save = true;
       if (dueMsg) { logActivity(t, "อัปเดต · " + dueMsg, "PMO"); changes++; save = true; t.updatedAt = Date.now(); }
+      const cdd = pmoApplyCabDeptDates(t, row.data && row.data.allCabs, !!opts.force, opts.force ? null : mismatch);
+      if (cdd.dirty) save = true;
+      if (cdd.msg) { logActivity(t, "อัปเดต · " + cdd.msg, "PMO"); changes++; t.updatedAt = Date.now(); }
       const en = pmoApplyEnd(t, row.data && row.data.end, !!opts.force);
       if (en.dirty) save = true;
       if (en.msg) { logActivity(t, "อัปเดต · " + en.msg, "PMO"); changes++; t.updatedAt = Date.now(); }
