@@ -3046,7 +3046,7 @@ body.chip-dragging .task-chip.span-pull { pointer-events: none; }
 
 /* department done indicators */
 .dept-done-badge {
-  height: 18px; line-height: 18px;
+  height: 18px; line-height: 18px; flex: 0 0 auto; white-space: nowrap;   /* ★ 2026-12-14 narrow panel wrapped "เสร็จ" out of the green box */
   padding: 0 7px; border-radius:4px;
   font-size: 11px; font-weight: 700;
   background:var(--b-10b981, #10b981); color:var(--t-ffffff, #fff);
