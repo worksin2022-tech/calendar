@@ -19485,7 +19485,7 @@ function mMineItems() {
       if (!(t.assignees || []).includes(me)) return;
       const dep = own && taskStage(t, own) ? own : "";
       const due = dep ? ((taskStage(t, dep) || {}).due || t.date) : t.date;
-      out.push({ t, due, dep, bid, done: dep ? isDeptComplete(t, dep) : projectComplete(t) });
+      mExpand(t, dep, due, true).forEach(x => out.push({ ...x, dep, bid, done: x.only ? x.done : dep ? isDeptComplete(t, dep) : projectComplete(t) }));
     }));
   });
   return out;
@@ -19518,6 +19518,22 @@ function mGroupOf(iso) {
   return n < 0 ? "over" : n === 0 ? "today" : n === 1 ? "tom" : n <= 7 ? "week" : "later";
 }
 const M_GROUPS = [["over", "เลยกำหนด"], ["today", "วันนี้"], ["tom", "พรุ่งนี้"], ["week", "ภายใน 7 วัน"], ["later", "ถัดไป"], ["none", "ไม่มีวันกำหนด"], ["hold", "เลื่อนส่ง"]];
+// ★ 2026-12-15 (owner: มือถือแสดงงานตามวันที่แยกออกมาด้วย) — same rule as the department calendar ("ชิปตามวันกำหนด"):
+//   a job whose cabinets have SEVERAL due days for this department → one card per due day carrying only that day's cabinets.
+//   null = one day (or no department / no cabinets) → the single card as before.
+function mSplitDays(t, dep) {
+  if (!dep || !taskStage(t, dep)) return null;
+  const by = new Map();
+  (t.subtasks || []).forEach(x => { if (subOnHold(x)) return; const d = deptDueForView(t, x, dep); if (!d) return; if (!by.has(d)) by.set(d, []); by.get(d).push(x); });
+  if (by.size < 2) return null;
+  return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([due, subs]) => ({ due, subs, done: subs.every(x => cabDeptDone(t, x, dep)) }));
+}
+// one task → its list items (split by due day when its cabinets have several), each { t, due, only?, done? }
+function mExpand(t, dep, due0, keepDone) {
+  const sp = mSplitDays(t, dep);
+  if (!sp) return [{ t, due: due0 }];
+  return sp.filter(g => keepDone || !g.done || mKeep.has(t.id + "|" + g.due)).map(g => ({ t, due: g.due, only: g.subs.map(x => x.id), done: g.done }));
+}
 function mItems() {
   const dep = mDept(), q = mSearch.trim().toLowerCase();
   return (state.tasks || []).filter(t => {
@@ -19529,15 +19545,16 @@ function mItems() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  }).map(t => ({ t, due: dep ? ((taskStage(t, dep) || {}).due || t.date) : t.date }))
+  }).flatMap(t => mExpand(t, dep, dep ? ((taskStage(t, dep) || {}).due || t.date) : t.date, false))
     .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (a.t.title || "").localeCompare(b.t.title || "", "th"));
 }
 // งานวันนี้: what is due on the chosen day for this department (finished ones too — shown as done, after the open ones)
 function mDayItems(dayIso) {
   const dep = mDept();
-  return (state.tasks || []).filter(t => !taskOnHold(t) && (!internalDeptOf(t) || internalDeptOf(t) === dep)).map(t => ({ t, due: dep ? (taskStage(t, dep) ? ((taskStage(t, dep) || {}).due || t.date) : null) : t.date }))
-    .filter(x => x.due === dayIso || (fatBoardOn() && x.due !== null && fatOnDay(x.t, dayIso)))   // ★ 2026-10-13 + FAT that day
-    .map(x => ({ ...x, done: dep ? isDeptComplete(x.t, dep) : projectComplete(x.t) }))
+  return (state.tasks || []).filter(t => !taskOnHold(t) && (!internalDeptOf(t) || internalDeptOf(t) === dep))
+    .flatMap(t => mExpand(t, dep, dep ? (taskStage(t, dep) ? ((taskStage(t, dep) || {}).due || t.date) : null) : t.date, true))
+    .filter(x => x.due === dayIso || (fatBoardOn() && x.due !== null && !x.only && fatOnDay(x.t, dayIso)))   // ★ 2026-10-13 + FAT that day
+    .map(x => ({ ...x, done: x.only ? x.done : dep ? isDeptComplete(x.t, dep) : projectComplete(x.t) }))
     .sort((a, b) => (a.done - b.done) || (a.t.title || "").localeCompare(b.t.title || "", "th"));
 }
 const M_DOW = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
@@ -19670,10 +19687,12 @@ function mOpenAssign(t, bid) {
 }
 // cabinets that have something to tick here (department items, or all items when no department is chosen)
 function mCabs(t, dep) { return (t.subtasks || []).filter(x => checklistProgress(x, dep || null).total > 0); }
-function mCardHtml(t, due, dep, bid) {
-  const open = mOpen.has(t.id);
-  const fatDay = mFatOfDay(t, bid);
-  const done = dep ? isDeptComplete(t, dep) : projectComplete(t);
+function mCardHtml(t, due, dep, bid, only) {
+  const key = only ? t.id + "|" + due : t.id;   // a per-day card opens / stays on its own
+  const open = mOpen.has(key);
+  const fatDay = only ? null : mFatOfDay(t, bid);
+  const onlySet = only ? new Set(only) : null;
+  const done = onlySet ? (t.subtasks || []).filter(x => onlySet.has(x.id)).every(x => cabDeptDone(t, x, dep)) : dep ? isDeptComplete(t, dep) : projectComplete(t);
   // ★ 2026-10-22 (owner): an Admin sees + ticks every department's cabinet checklist on the phone too (grouped; not on the
   //   Service calendar, Service department left out) — the card itself still belongs to `dep` (done / ring / list)
   const clAll = isAdmin() && (bid ? bid !== SERVICE_BOARD : !isServiceBoard()), clDep = clAll ? null : dep;
@@ -19691,7 +19710,7 @@ function mCardHtml(t, due, dep, bid) {
   };
   const clProg = x => clDeps(x).reduce((a, d) => { const p = checklistProgress(x, d); return { done: a.done + p.done, total: a.total + p.total }; }, { done: 0, total: 0 });
   const agg = clAll || !dep;
-  const cabs = agg ? (t.subtasks || []).filter(x => clProg(x).total > 0) : mCabs(t, dep);
+  const cabs = (agg ? (t.subtasks || []).filter(x => clProg(x).total > 0) : mCabs(t, dep)).filter(x => !onlySet || onlySet.has(x.id));
   const cabDone = cabs.filter(x => { const p = agg ? clProg(x) : checklistProgress(x, dep); return p.done === p.total; }).length;
   const pct = cabs.length ? Math.round(cabDone / cabs.length * 100) : (done ? 100 : 0);
   const st = getStatus(t.statusId);
@@ -19755,7 +19774,7 @@ function mCardHtml(t, due, dep, bid) {
     ? `<span class="m-av" ${canAsg ? `data-assign="1"` : ""} title="${escapeHtml(vis.map(personName).join(", "))}">${vis.slice(0, 3).map(p => avatarHtml(p)).join("")}${vis.length > 3 ? `<span class="m-av-more">+${vis.length - 3}</span>` : ""}${canAsg ? `<span class="m-av-add">+</span>` : ""}</span>`
     : (canAsg ? `<button type="button" class="m-asg-link" data-assign="1">+ มอบหมาย</button>` : "");
   const dueBadge = done ? "✓ เสร็จแล้ว" : hold ? (due ? `เดิม ${fromIso(due).getDate()} ${M_MON[fromIso(due).getMonth()]}` : "") : escapeHtml(mDueLabel(due));
-  return `<div class="m-card mg-${g}${open ? " open" : ""}" data-t="${escapeHtml(t.id)}" data-b="${escapeHtml(bid || root.activeBoard)}" data-dep="${escapeHtml(dep || "")}">
+  return `<div class="m-card mg-${g}${open ? " open" : ""}" data-t="${escapeHtml(t.id)}" data-b="${escapeHtml(bid || root.activeBoard)}" data-dep="${escapeHtml(dep || "")}"${only ? ` data-k="${escapeHtml(key)}" data-only="${escapeHtml(only.join(","))}"` : ""}>
     <div class="m-card-head" data-toggle="1">
       ${fatDay ? (() => { const r = fatRes(fatDay), col = fatColorOf(fatDay);
           return `<div class="m-band m-band-fat res-${r}" style="--st:${col};color:#fff"><span class="m-band-st">${r === "pass" ? ico("check") : ico("flag")} FAT รอบ ${fatRoundNo(t, fatDay)}${r === "pass" ? " · ผ่าน" : r === "fix" ? " · แก้ไข" : ""}</span><span class="m-band-due">${fatDay.time ? escapeHtml(fatDay.time) + " น." : ""}</span></div>`; })()
@@ -19888,6 +19907,7 @@ function mListClick(e) {
       const now = isDeptComplete(t, it.deptId), dn = (getDept(it.deptId) || {}).name || "";
       if (!was && now) logActivity(t, `✓ แผนก ${dn} เสร็จ`); else if (was && !now) logActivity(t, `ยกเลิกเสร็จ แผนก ${dn}`);
       if (now && (!dep || it.deptId === dep)) mKeep.add(t.id);
+      if (card.dataset.k) mKeep.add(card.dataset.k);   // a per-day card stays on screen (as done) under the finger
       runAutomations(t, snap);   // ⚡ same automations as ticking on the desktop
     });
     t.updatedAt = Date.now(); saveState(); renderAll();
@@ -19944,8 +19964,9 @@ function mListClick(e) {
   const sh = e.target.closest("[data-sub]");
   if (sh) { const id = sh.dataset.sub; if (mOpenSub.has(id)) mOpenSub.delete(id); else mOpenSub.add(id); renderMobile(); return; }
   if (e.target.closest("[data-toggle]")) {
-    if (mOpen.has(t.id)) mOpen.delete(t.id);
-    else { mOpen.add(t.id); const cabs = mWithBoard(bid, () => mCabs(t, dep)); if (cabs.length === 1) mOpenSub.add(cabs[0].id); }   // one cabinet → open it too
+    const k = card.dataset.k || t.id, only = card.dataset.only ? new Set(card.dataset.only.split(",")) : null;
+    if (mOpen.has(k)) mOpen.delete(k);
+    else { mOpen.add(k); const cabs = mWithBoard(bid, () => mCabs(t, dep)).filter(x => !only || only.has(x.id)); if (cabs.length === 1) mOpenSub.add(cabs[0].id); }   // one cabinet → open it too
     renderMobile();
   }
 }
@@ -20038,7 +20059,7 @@ function renderMobile() {
     const nDone = list2.filter(x => x.done).length;
     el.querySelector("[data-mdaysum]").innerHTML = list2.length ? `<span class="ok">เสร็จ ${nDone}</span><span>ค้าง ${list2.length - nDone}</span>` : "";
     // ★ 2026-10-15 (owner): รายงานการผลิตประจำวัน on top of "งานวันนี้" (factory board) — starts at the day being viewed
-    list.innerHTML = mNotifBanner() + (fatBoardOn() ? `<button type="button" class="m-shiprep" data-mshiprep>${ico("file-text")}<span class="m-shiprep-t">รายงานการผลิตประจำวัน<small>FAT / ส่งมอบ · ดาวน์โหลดเป็นรูป</small></span>${ico("download")}</button>` : "") + (list2.length ? list2.map(x => mWithBoard(x.bid, () => mCardHtml(x.t, x.due, x.dep, x.bid))).join("")
+    list.innerHTML = mNotifBanner() + (fatBoardOn() ? `<button type="button" class="m-shiprep" data-mshiprep>${ico("file-text")}<span class="m-shiprep-t">รายงานการผลิตประจำวัน<small>FAT / ส่งมอบ · ดาวน์โหลดเป็นรูป</small></span>${ico("download")}</button>` : "") + (list2.length ? list2.map(x => mWithBoard(x.bid, () => mCardHtml(x.t, x.due, x.dep, x.bid, x.only))).join("")
       : `<div class="m-empty">${mine ? "ไม่มีงานที่มอบหมายให้คุณ" : "ไม่มีงานครบกำหนด"}${mDay === 0 ? "วันนี้" : "วันนั้น"}</div>`);
     list.querySelector("[data-mshiprep]")?.addEventListener("click", () => openShipReport(iso));
     window.scrollTo(0, y);
@@ -20046,7 +20067,7 @@ function renderMobile() {
   }
   const dep = mDept();
   const deptItems = mItems().map(x => ({ ...x, dep, bid: root.activeBoard }));
-  const mineItems = mMineItems().filter(x => (!x.done || mKeep.has(x.t.id)) && mSearchHit(x.t))
+  const mineItems = mMineItems().filter(x => (!x.done || mKeep.has(x.t.id) || (x.only && mKeep.has(x.t.id + "|" + x.due))) && mSearchHit(x.t))
     .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (a.t.title || "").localeCompare(b.t.title || "", "th"));
   el.querySelector("[data-mcnt0]").textContent = deptItems.length;
   el.querySelector("[data-mcnt1]").textContent = mineItems.length;
@@ -20057,7 +20078,7 @@ function renderMobile() {
     const by = {};
     items.forEach(x => { const g = mWithBoard(x.bid, () => taskOnHold(x.t)) ? "hold" : mGroupOf(x.due); (by[g] = by[g] || []).push(x); });
     list.innerHTML = M_GROUPS.filter(([g]) => by[g]).map(([g, name]) =>
-      `<div class="m-group mg-${g}"><div class="m-group-h">${name} <span>${by[g].length}</span></div>${by[g].map(x => mWithBoard(x.bid, () => mCardHtml(x.t, x.due, x.dep, x.bid))).join("")}</div>`).join("");
+      `<div class="m-group mg-${g}"><div class="m-group-h">${name} <span>${by[g].length}</span></div>${by[g].map(x => mWithBoard(x.bid, () => mCardHtml(x.t, x.due, x.dep, x.bid, x.only))).join("")}</div>`).join("");
   }
   list.insertAdjacentHTML("afterbegin", mNotifBanner());
   window.scrollTo(0, y);
