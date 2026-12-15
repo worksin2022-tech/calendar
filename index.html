@@ -8425,15 +8425,22 @@ function renderMonth() {
         //   (their own per-department dates are cleared). Only a chip holding part of the cabinets moves just those.
         const stgAll = t && taskStage(t, did);
         if (stgAll && (t.subtasks || []).length && (t.subtasks || []).every(x => dragDeptCab.subIds.includes(x.id))) {
-          const cur = stgAll.due || t.date;
-          const cabMoved = (t.subtasks || []).some(x => x.deptDates && x.deptDates[did] && x.deptDates[did] !== iso);
-          if (cur === iso && !cabMoved) return;
-          const max = dateLimitViolation(t, did, iso, null);
+          // ★ 2026-12-15 (cabinets have their own PMO dates now): the chip's day = its last cabinet's day; the drop moves the department
+          //   AND every cabinet by the same number of days (gaps kept) instead of collapsing them all onto one date
+          const ref = (t.subtasks || []).map(x => deptDueForView(t, x, did)).filter(Boolean).sort().pop() || stgAll.due || t.date;
+          const diff = ref ? Math.round((fromIso(iso) - fromIso(ref)) / 86400000) : 0;
+          if (!diff && ref) return;
+          const newDue = stgAll.due ? addDaysIso(stgAll.due, diff) : iso;
+          const max = dateLimitViolation(t, did, newDue > iso ? newDue : iso, null);
           if (max) { toast(dateLimitMsg(did, max)); return; }
-          if (stgAll.start && cur) stgAll.start = addDaysIso(stgAll.start, Math.round((fromIso(iso) - fromIso(cur)) / 86400000));
-          stgAll.due = iso;
-          (t.subtasks || []).forEach(x => { if (x.deptDates) delete x.deptDates[did]; });
-          logActivity(t, `เลื่อนกำหนดแผนก ${(getDept(did)||{}).name||""} → ${formatDateTH(iso)}`);
+          if (stgAll.start) stgAll.start = addDaysIso(stgAll.start, diff);
+          stgAll.due = newDue;
+          (t.subtasks || []).forEach(x => {
+            if (!x.deptDates || !x.deptDates[did]) return;
+            const nd = addDaysIso(x.deptDates[did], diff);
+            if (nd === newDue) delete x.deptDates[did]; else x.deptDates[did] = nd;
+          });
+          logActivity(t, `เลื่อนกำหนดแผนก ${(getDept(did)||{}).name||""} → ${formatDateTH(newDue)}${(t.subtasks || []).some(x => x.deptDates && x.deptDates[did]) ? ` (ทุกตู้ ${diff > 0 ? "+" : ""}${diff} วัน)` : ""}`);
           warnStagePastProjectEnd(t, stgAll);
           t.updatedAt = Date.now();
           saveState(); renderAll();
@@ -8868,7 +8875,12 @@ function buildDeptItems(tasks, deptIds) {
         //   day — a project whose cabinets fall on 3 days shows 3 chips; the counts are that day's cabinets only
         const byDay = new Map();
         subs.forEach(sub => { const d = deptDueForView(t, sub, deptId); if (!d || subOnHold(sub)) return; if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(sub); });
-        byDay.forEach((group, d) => place(d, { kind: "deptgroup", task: t, stage: stg, subs: group }, t.id + "|" + deptId + "|" + d));
+        // ★ 2026-12-15 (owner: งานเดียวกันขึ้นวันเดียวกันแต่แยกชิป) — with a stage start every day-group became its own bar from that start,
+        //   so cabinets with different due dates (PMO per-cabinet dates since 2026-12-14) stacked the same job several times on the shared days.
+        //   With a start: ONE bar from the start to the last cabinet's due day, carrying all of them. No start: one chip per due day as before.
+        const days = [...byDay.keys()].sort(), last = days[days.length - 1];
+        if (stg.start && days.length > 1 && stg.start < last) place(last, { kind: "deptgroup", task: t, stage: stg, subs: [...byDay.values()].flat() }, t.id + "|" + deptId);
+        else byDay.forEach((group, d) => place(d, { kind: "deptgroup", task: t, stage: stg, subs: group }, t.id + "|" + deptId + "|" + d));
       } else {
         place(stg.due || t.date, { kind: "deptstage", task: t, stage: stg }, t.id + "|" + deptId);
       }
@@ -8920,7 +8932,9 @@ function renderDeptChip(t, stage, position = "single", subs = null) {
   const shownDue = stage.due || t.date;
   const dueNote = stage.due ? "" : " (ตามวันของโปรเจค — ยังไม่ได้ตั้งวันของแผนกนี้)";
   chip.title = `[${dept ? dept.name : ""}] ${taskLabel(t)}\nสถานะงาน (รวม): ${st.name}\nแผนกนี้: ${deptDone ? "เสร็จแล้ว ✓" : "ยังไม่เสร็จ"}\n${stage.start ? `เริ่ม: ${formatDateTH(stage.start)}\n` : ""}`
-    + (group ? `ตู้วันนี้ ${subs.length}: ${subs.map(sb => subLabel(sb) + (cabDeptDone(t, sb, deptId) ? " ✓" : "")).join(", ")}` : `กำหนด: ${formatDateTH(shownDue)}${dueNote}`);
+    + (group ? (new Set(subs.map(sb => deptDueForView(t, sb, deptId))).size > 1
+        ? `ทุกตู้ ${subs.length}: ${subs.map(sb => subLabel(sb) + " " + formatDateShort(deptDueForView(t, sb, deptId)).slice(0, 5) + (cabDeptDone(t, sb, deptId) ? " ✓" : "")).join(", ")}`
+        : `ตู้วันนี้ ${subs.length}: ${subs.map(sb => subLabel(sb) + (cabDeptDone(t, sb, deptId) ? " ✓" : "")).join(", ")}`) : `กำหนด: ${formatDateTH(shownDue)}${dueNote}`);
   // cabinet-status breakdown — coloured numeric badges (no status-name text), like the all view
   const counts = group ? subs.reduce((m, sb) => { m[sb.statusId] = (m[sb.statusId] || 0) + 1; return m; }, {}) : subStatusCounts(t);
   const breakdown = state.statuses.filter(s => counts[s.id]);
@@ -11056,7 +11070,9 @@ function pmoApplyCabDeptDates(t, all, force, mismatch) {
       const own = sub.deptDates && sub.deptDates[our], cur = own || st.due || null;
       if (cur === v) return;
       const seen = !!last && pd in last;
-      if (force || !own || (seen && last[pd] !== v)) {
+      // ★ 2026-12-15: "no own date" fills only on first sight — a date cleared here later (whole-job drag, table cell = stage date)
+      //   must not be put back by every pull while the PMO's value hasn't changed
+      if (force || (seen ? last[pd] !== v : !own)) {
         if (!sub.deptDates) sub.deptDates = {};
         if (v === st.due) delete sub.deptDates[our]; else sub.deptDates[our] = v;
         changed.push(`${(getDept(our) || {}).name || our} ${cur ? formatDateTH(cur) + " → " : ""}${formatDateTH(v)}`); dirty = true;
