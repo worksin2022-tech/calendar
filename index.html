@@ -8877,9 +8877,10 @@ function buildDeptItems(tasks, deptIds) {
         subs.forEach(sub => { const d = deptDueForView(t, sub, deptId); if (!d || subOnHold(sub)) return; if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(sub); });
         // ★ 2026-12-15 (owner: งานเดียวกันขึ้นวันเดียวกันแต่แยกชิป) — with a stage start every day-group became its own bar from that start,
         //   so cabinets with different due dates (PMO per-cabinet dates since 2026-12-14) stacked the same job several times on the shared days.
-        //   With a start: ONE bar from the start to the last cabinet's due day, carrying all of them. No start: one chip per due day as before.
-        const days = [...byDay.keys()].sort(), last = days[days.length - 1];
-        if (stg.start && days.length > 1 && stg.start < last) place(last, { kind: "deptgroup", task: t, stage: stg, subs: [...byDay.values()].flat() }, t.id + "|" + deptId);
+        //   (2nd round, owner chose "ชิปตามวันกำหนด": a merged long bar was folded away → SO26110341's cabinets due on the 15th vanished)
+        //   Cabinets on SEVERAL due days → one plain chip per due day (no bar, never folded, never twice on a day).
+        //   All cabinets on ONE day → the department bar from its start as before.
+        if (byDay.size > 1) byDay.forEach((group, d) => push(d, { kind: "deptgroup", task: t, stage: stg, subs: group }));
         else byDay.forEach((group, d) => place(d, { kind: "deptgroup", task: t, stage: stg, subs: group }, t.id + "|" + deptId + "|" + d));
       } else {
         place(stg.due || t.date, { kind: "deptstage", task: t, stage: stg }, t.id + "|" + deptId);
