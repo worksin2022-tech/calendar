@@ -9710,18 +9710,45 @@ function attachAutocomplete(input, getItems, opts = {}) {
    public online form via Supabase) ----------
    kind "structure" → สร้างงานใน board drawing ("เขียนแบบวงจรไฟฟ้า" ตั้งแต่ 2026-10-08); kind "circuit" (พักใช้งาน) → ปฏิทินผลิต (active board) ที่ด่านเขียนแบบ,
    เลือก "สร้างใหม่" หรือ "แนบกับงานที่ยังไม่เขียนแบบ" (ชื่อโครงการตรงกับงานที่ยังไม่เขียนแบบเป๊ะ). แจ้งเตือนแผนกเขียนแบบ. */
+// ★ 2026-12-17 (owner: ชื่อตู้ที่ฝ่ายขายใส่ในฟอร์มขอแบบ ต้องเป็นตู้ ไม่ใช่ข้อความในรายละเอียด) — the form sends the cabinet names as
+//   the line "ชื่อตู้: a | b" of the detail (see the request form). It is found anywhere in the text (an import appends
+//   "ไฟล์แนบ: …" after it), taken out of the description and turned into the job's cabinets. Existing cabinets are kept;
+//   a name already on the job (same text) is not added twice.
+function reqCabSplit(detail) {
+  const s = String(detail || ""), m = s.match(/(?:^|\n)ชื่อตู้: ([^\n]*)/);
+  if (!m) return { desc: s, cabs: [] };
+  const cabs = [...new Set(m[1].split(" | ").map(x => x.trim()).filter(Boolean))];
+  return { desc: (s.slice(0, m.index) + s.slice(m.index + m[0].length)).replace(/^\n+/, ""), cabs };
+}
+function reqCabsAdd(ws, t, cabs) {
+  if (!t || !cabs || !cabs.length) return 0;
+  if (!Array.isArray(t.subtasks)) t.subtasks = [];
+  const have = new Set(t.subtasks.map(x => String(x.text || "").trim().toLowerCase()));
+  // a new cabinet gets checklist items only for the departments the job is handed to (same rule as ＋ เพิ่มตู้)
+  const staged = new Set((t.deptStages || []).map(x => x.deptId));
+  const depts = ((ws && ws.departments) || []).filter(d => staged.has(d.id));
+  let n = 0;
+  cabs.forEach(text => {
+    const k = text.toLowerCase(); if (have.has(k)) return; have.add(k);
+    t.subtasks.push({ id: uid("st"), text, statusId: ((ws && ws.statuses) || [])[0]?.id, date: null, checklist: makeCabinetChecklist(depts) }); n++;
+  });
+  return n;
+}
 function buildReqTask(ws, project, due, detail, reqMeta, summary, photo, files, driveFolderId, depts) {
   // depts = the departments the requester chose (★ 2026-11-29); none → the drawing department, as before
   const list = Array.isArray(depts) && depts.length ? depts : [drawingDeptOf(ws)].filter(Boolean);
   const dept = list[0] || null;
-  return {
-    id: uid("t"), title: project, ...(reqMeta.so ? { so: reqMeta.so } : {}), ...(reqMeta.dwgNo ? { avt: String(reqMeta.dwgNo).trim() } : {}), description: detail, date: due, startDate: null,
+  const rc = reqCabSplit(detail);
+  const t = {
+    id: uid("t"), title: project, ...(reqMeta.so ? { so: reqMeta.so } : {}), ...(reqMeta.dwgNo ? { avt: String(reqMeta.dwgNo).trim() } : {}), description: rc.desc, date: due, startDate: null,
     statusId: (ws.statuses[0] || {}).id, priority: "none", labels: ["คำขอแบบ"], subtasks: [],
     deptStages: list.map(d => ({ deptId: d.id, due, done: false, fields: {} })),
     comments: [{ id: uid("al"), type: "alert", author: reqMeta.submitter, toDept: dept && dept.id, ...(list.length > 1 ? { toDepts: list.map(d => d.id) } : {}), text: summary, photo: photo || null, ...(files && files.length ? { files } : {}), at: Date.now(), ack: false }],
     request: reqMeta, createdAt: Date.now(), updatedAt: Date.now(),
     ...(driveFolderId ? { driveFolderId } : {}),
   };
+  reqCabsAdd(ws, t, rc.cabs);
+  return t;
 }
 // ★ 2026-10-11 ทีม Sales = ตัวเลือกตายตัว (ใช้รวมสถิติในแดชบอร์ด). ค่าเก่าที่พิมพ์เอง ("ทีม B") ยังอยู่ครบ — ไม่แก้ข้อมูลเดิม
 const SALES_TEAMS = ["TEAM A", "TEAM B", "TEAM C", "TEAM E", "TEAM F", "TEAM G", "TEAM H", "OTHER"];
@@ -9758,6 +9785,7 @@ function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, f
     if (same) {
       if (!Array.isArray(same.deptStages)) same.deptStages = [];
       wantDepts.forEach(d => { const stg = taskStage(same, d.id); if (!stg) same.deptStages.push({ deptId: d.id, due, done: false, fields: {} }); else if (!stg.due) stg.due = due; });
+      reqCabsAdd(ws, same, reqCabSplit(detail).cabs);
       const ac = { id: uid("al"), type: "alert", author: submitter, toDept: wantDepts[0].id, ...(wantDepts.length > 1 ? { toDepts: wantDepts.map(d => d.id) } : {}), text: sum, photo: photo || null, ...(files && files.length ? { files } : {}), at: Date.now(), ack: false };
       let alertOthers2 = false;
       if (imported) {
@@ -9809,6 +9837,7 @@ function routeDrawingRequest({ kind, project, so, dwg, due, detail, submitter, f
     existing.comments.push(ac);
     if (!imported) pushForComment(existing, ac);
     if (driveFolderId && !existing.driveFolderId) existing.driveFolderId = driveFolderId;
+    reqCabsAdd(state, existing, reqCabSplit(detail).cabs);
     existing.request = reqMeta; existing.updatedAt = Date.now(); follow(existing);
     if (dwg && !existing.avt) existing.avt = String(dwg).trim();
     saveState(); renderAll();
