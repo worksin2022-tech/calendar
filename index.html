@@ -10861,11 +10861,12 @@ function pmoUpsertTask(row) {
   return t;
 }
 // ★ 2026-10-30 (owner): jobs waiting live in a side tab "รอรับ" (next to ปฏิทิน / ติดดาว), red count
+var _pmoGoneN = 0;   // ★ 2026-12-17 (owner: ให้มีตัวเลขเหมือนงานรอรับ) "ไม่ได้รับผ่านแอป" jobs — added to the รอรับ tab number
 var _pmoCount = 0, _pmoWarn = [], _pmoBotSeenAt = 0, _pmoBotRow = null;   // _pmoWarn: what the bot reports as stuck (see pmoHealthProblems) — shown as a red dot on the tab   // var: renderBoardSwitcher() may paint the tab before this line has run
 function paintPmoTab() {
   const tab = document.getElementById("pmoTab"); if (!tab) return;
   tab.hidden = !pmoMyDepts().length;
-  tab.innerHTML = `${ico("inbox")}<span class="side-tab-label">รอรับ</span>${_pmoCount ? `<span class="side-tab-count">${_pmoCount > 99 ? "99+" : _pmoCount}</span>` : ""}${_pmoWarn.length ? `<span class="side-tab-warn"></span>` : ""}`;
+  tab.innerHTML = `${ico("inbox")}<span class="side-tab-label">รอรับ</span>${_pmoCount + _pmoGoneN ? `<span class="side-tab-count">${_pmoCount + _pmoGoneN > 99 ? "99+" : _pmoCount + _pmoGoneN}</span>` : ""}${_pmoWarn.length ? `<span class="side-tab-warn"></span>` : ""}`;
   tab.title = _pmoWarn.length ? "งานรอรับจาก PMO\n⚠ " + _pmoWarn.join("\n⚠ ") : "งานรอรับจาก PMO";
 }
 /* ★ 2026-10-30 (owner): PMO checklist lines that are EQUIPMENT (linked to the warehouse list: item.from, group "…(ตรวจเช็คอุปกรณ์)",
@@ -11532,7 +11533,7 @@ async function pullPmoState(opts = {}) {
 setInterval(() => { if (document.visibilityState === "visible") pullPmoState(); }, 180000);
 async function refreshPmoBadge() {
   const depts = pmoMyDepts();
-  if (!depts.length) { _pmoCount = 0; _pmoWarn = []; paintPmoTab(); return; }
+  if (!depts.length) { _pmoCount = 0; _pmoGoneN = 0; _pmoWarn = []; paintPmoTab(); return; }
   const sb = getSupabase(); if (!sb) return;
   try {
     const { data, error } = await sb.from("pmo_inbox").select("id").in("status", ["pending", "more"]).in("pmo_dept_id", depts);
@@ -11544,6 +11545,8 @@ async function refreshPmoBadge() {
       const { data: bs, error: be } = await sb.from("pmo_bot_state").select("at,info").eq("id", "bot").maybeSingle();
       if (!be) { _pmoBotRow = bs; }
     }
+    const gr = await pmoGoneRows(sb, depts, "id,pmo_task_id,pmo_tid:data->taskId");
+    if (gr) _pmoGoneN = gr.length;
     _pmoWarn = pmoHealthProblems(_pmoBotRow); paintPmoTab();   // re-judged every refresh (time passes even without a new read)
   } catch (e) { console.warn("pmo badge", e); }
 }
@@ -11677,6 +11680,14 @@ function pmoTaskAnywhere(pid) {
   }
   return null;
 }
+// rows for "ไม่ได้รับผ่านแอป": gone ≤30 days, still held by us in the PMO (bot v1.21 info.held; older bot = all), in no calendar, not hidden here
+async function pmoGoneRows(sb, depts, cols) {
+  const since = new Date(Date.now() - 30 * 864e5).toISOString(), hid = pmoGoneHidden();
+  const { data, error } = await sb.from("pmo_inbox").select(cols).eq("status", "gone").in("pmo_dept_id", depts).gte("last_seen", since).order("last_seen", { ascending: false });
+  if (error || !Array.isArray(data)) return null;
+  const held = _pmoBotRow && _pmoBotRow.info && Array.isArray(_pmoBotRow.info.held) ? new Set(_pmoBotRow.info.held.map(String)) : null;
+  return data.filter(r => !hid.includes(r.id) && (!held || held.has(String(r.id))) && !pmoTaskAnywhere(r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id));
+}
 async function pmoAddGone(row) {
   if (!canEdit()) { permDenied("สิทธิ์ของคุณเพิ่มงานไม่ได้"); return false; }
   const ourDept = ourDeptForPmo(row.pmo_dept_id), dn = (getDept(ourDept) || {}).name || row.pmo_dept_id;
@@ -11728,13 +11739,8 @@ async function openPmoDrawer() {
   rows.forEach(r => { r.data = { pmoUrl: r.pmo_url || null, taskId: r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id }; });
   _pmoCount = rows.length; paintPmoTab();
   // ★ 2026-12-17 gone in the last 30 days, in no calendar, not hidden here → "ไม่ได้รับผ่านแอป" (see pmoAddGone)
-  const since = new Date(Date.now() - 30 * 864e5).toISOString(), hid = pmoGoneHidden();
-  const { data: gRows } = await sb.from("pmo_inbox").select("id,pmo_task_id,pmo_dept_id,so,title,due,last_seen,status,pmo_url:data->>pmoUrl,pmo_tid:data->taskId")
-    .eq("status", "gone").in("pmo_dept_id", depts).gte("last_seen", since).order("last_seen", { ascending: false });
-  // ★ bot v1.21 heartbeat info.held = "task:dept" still accepted & unfinished in the PMO → QC stage removed / finished drops off
-  //   (older bot without the list: show all, as before)
-  const held = _pmoBotRow && _pmoBotRow.info && Array.isArray(_pmoBotRow.info.held) ? new Set(_pmoBotRow.info.held.map(String)) : null;
-  const gone = (gRows || []).filter(r => !hid.includes(r.id) && (!held || held.has(String(r.id))) && !pmoTaskAnywhere(r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id));
+  const gone = (await pmoGoneRows(sb, depts, "id,pmo_task_id,pmo_dept_id,so,title,due,last_seen,status,pmo_url:data->>pmoUrl,pmo_tid:data->taskId")) || [];
+  _pmoGoneN = gone.length; paintPmoTab();
   gone.forEach(r => { r.data = { pmoUrl: r.pmo_url || null, taskId: r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id }; });
   const empty = () => { if (!listEl.querySelector(".pmo-item")) listEl.innerHTML = `<div class="cf-empty" style="padding:8px 6px">ไม่มีงานรอรับ</div>`; };
   const addGone = () => {
@@ -11754,7 +11760,7 @@ async function openPmoDrawer() {
           <button type="button" class="btn btn-sm" data-hide>ซ่อน</button>
           ${row.data.pmoUrl ? `<a class="btn btn-sm btn-ghost" href="${escapeHtml(row.data.pmoUrl)}" target="_blank" rel="noopener">เปิดใน PMO →</a>` : ""}
         </div>`;
-      const gdone = () => { el.remove(); const left = listEl.querySelectorAll(".pmo-gone").length; const hh = listEl.querySelector(".pmo-sec"); if (hh) { if (left) hh.textContent = `ไม่ได้รับผ่านแอป · ${left}`; else hh.remove(); } empty(); };
+      const gdone = () => { el.remove(); _pmoGoneN = Math.max(0, _pmoGoneN - 1); paintPmoTab(); const left = listEl.querySelectorAll(".pmo-gone").length; const hh = listEl.querySelector(".pmo-sec"); if (hh) { if (left) hh.textContent = `ไม่ได้รับผ่านแอป · ${left}`; else hh.remove(); } empty(); };
       el.querySelector("[data-add]").addEventListener("click", async () => { if (await pmoAddGone(row)) gdone(); });
       el.querySelector("[data-hide]").addEventListener("click", () => { pmoGoneHide(row.id); gdone(); });
       listEl.appendChild(el);
