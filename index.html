@@ -5721,6 +5721,43 @@ body.m-mode .alert-modal.am2 .alert-list { flex: 1 1 auto; min-height: 0; max-he
   -webkit-backdrop-filter: blur(10px) saturate(1.6); backdrop-filter: blur(10px) saturate(1.6);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 10px 28px rgba(0,0,0,.5); }
 :root[data-theme="dark"] .m-seg button.on { color: #c4b5fd; }
+
+/* ★ 2026-12-17 (owner: หน้าโหลดตอน dark mode มีแค่สีดำ ทำให้ดูเท่กว่านี้) — dark opening/login screen: slow aurora glows on
+   deep charcoal, glowing halo around the logo, gradient name, glowing progress bar. Light mode unchanged. */
+:root[data-theme="dark"] .login-screen { background: #0b0b0f !important; overflow: hidden; }
+:root[data-theme="dark"] .login-screen::before,
+:root[data-theme="dark"] .login-screen::after { content: ""; position: absolute; pointer-events: none; border-radius: 50%; filter: blur(60px); opacity: .85; }
+:root[data-theme="dark"] .login-screen::before {
+  width: 62vmax; height: 62vmax; left: -18vmax; top: -22vmax;
+  background: radial-gradient(closest-side, rgba(124,92,255,.75), rgba(124,92,255,0) 70%),
+              radial-gradient(closest-side at 80% 90%, rgba(56,189,248,.5), rgba(56,189,248,0) 70%);
+  animation: glAuroraA 16s ease-in-out infinite alternate;
+}
+:root[data-theme="dark"] .login-screen::after {
+  width: 56vmax; height: 56vmax; right: -20vmax; bottom: -24vmax;
+  background: radial-gradient(closest-side, rgba(45,212,191,.5), rgba(45,212,191,0) 70%),
+              radial-gradient(closest-side at 20% 20%, rgba(236,72,153,.35), rgba(236,72,153,0) 70%);
+  animation: glAuroraB 19s ease-in-out infinite alternate;
+}
+@keyframes glAuroraA { from { transform: translate(0,0) scale(1); } to { transform: translate(14vmax, 10vmax) scale(1.15); } }
+@keyframes glAuroraB { from { transform: translate(0,0) scale(1.1); } to { transform: translate(-12vmax, -9vmax) scale(.95); } }
+:root[data-theme="dark"] .login-screen > * { position: relative; z-index: 1; }
+:root[data-theme="dark"] .boot-logo {
+  box-shadow: 0 0 0 6px rgba(255,255,255,.07), 0 0 46px rgba(124,92,255,.75), 0 0 120px rgba(56,189,248,.35);
+}
+/* soft light pool behind the logo + name */
+:root[data-theme="dark"] .boot::before { content: ""; position: absolute; left: 50%; top: 46%; width: 420px; height: 320px; transform: translate(-50%,-50%);
+  background: radial-gradient(closest-side, rgba(124,92,255,.22), rgba(124,92,255,0)); pointer-events: none; z-index: -1; }
+:root[data-theme="dark"] .boot { position: relative; }
+:root[data-theme="dark"] .boot-ring { border-color: rgba(167,139,250,.18); border-top-color: #c4b5fd; filter: drop-shadow(0 0 6px rgba(167,139,250,.9)); }
+:root[data-theme="dark"] .boot-name {
+  background: linear-gradient(90deg, #ffffff 0%, #d9ccff 45%, #9fd8ff 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none; letter-spacing: .4px;
+}
+:root[data-theme="dark"] .boot-bar { background: rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+:root[data-theme="dark"] .boot-bar i { background: linear-gradient(90deg, #8b5cf6, #38bdf8); box-shadow: 0 0 12px rgba(139,92,246,.9); }
+:root[data-theme="dark"] .boot-step { color: rgba(255,255,255,.55); }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="dark"] .login-screen::before, :root[data-theme="dark"] .login-screen::after { animation: none; } }
 </style>
 </head>
 <body>
