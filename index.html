@@ -11731,7 +11731,10 @@ async function openPmoDrawer() {
   const since = new Date(Date.now() - 30 * 864e5).toISOString(), hid = pmoGoneHidden();
   const { data: gRows } = await sb.from("pmo_inbox").select("id,pmo_task_id,pmo_dept_id,so,title,due,last_seen,status,pmo_url:data->>pmoUrl,pmo_tid:data->taskId")
     .eq("status", "gone").in("pmo_dept_id", depts).gte("last_seen", since).order("last_seen", { ascending: false });
-  const gone = (gRows || []).filter(r => !hid.includes(r.id) && !pmoTaskAnywhere(r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id));
+  // ★ bot v1.21 heartbeat info.held = "task:dept" still accepted & unfinished in the PMO → QC stage removed / finished drops off
+  //   (older bot without the list: show all, as before)
+  const held = _pmoBotRow && _pmoBotRow.info && Array.isArray(_pmoBotRow.info.held) ? new Set(_pmoBotRow.info.held.map(String)) : null;
+  const gone = (gRows || []).filter(r => !hid.includes(r.id) && (!held || held.has(String(r.id))) && !pmoTaskAnywhere(r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id));
   gone.forEach(r => { r.data = { pmoUrl: r.pmo_url || null, taskId: r.pmo_tid != null ? r.pmo_tid : r.pmo_task_id }; });
   const empty = () => { if (!listEl.querySelector(".pmo-item")) listEl.innerHTML = `<div class="cf-empty" style="padding:8px 6px">ไม่มีงานรอรับ</div>`; };
   const addGone = () => {
